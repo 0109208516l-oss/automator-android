@@ -9,6 +9,7 @@ import static androidx.test.espresso.intent.Intents.intending;
 import static androidx.test.espresso.intent.matcher.IntentMatchers.hasAction;
 import static androidx.test.espresso.matcher.ViewMatchers.isDisplayed;
 import static androidx.test.espresso.matcher.ViewMatchers.withText;
+import static org.hamcrest.Matchers.anyOf;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
@@ -110,6 +111,7 @@ public class B1ClipRepickTest {
         Uri picked = putAnAudioFile();
         long pickedBytes = 44 + 8000;    // the wav above
 
+        Intents.init();
         try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
             // the card tells the truth about the old file, and offers the fix without opening the form
             onView(withText(Clip.repickLine())).perform(scrollTo()).check(matches(isDisplayed()));
@@ -117,30 +119,30 @@ public class B1ClipRepickTest {
             // the old sentence that claimed the file was gone is not on the screen any more
             onView(withText("آخر مرة: " + r.lastError)).check(doesNotExist());
 
-            Intents.init();
-            try {
-                Instrumentation.ActivityResult ok = new Instrumentation.ActivityResult(
-                        Activity.RESULT_OK,
-                        new Intent().setData(picked).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
-                intending(hasAction(Intent.ACTION_OPEN_DOCUMENT)).respondWith(ok);
-                intending(hasAction(Intent.ACTION_GET_CONTENT)).respondWith(ok);
-                onView(withText(Clip.REPICK_BUTTON)).perform(scrollTo(), click());
-            } finally {
-                Intents.release();
-            }
+            Instrumentation.ActivityResult ok = new Instrumentation.ActivityResult(
+                    Activity.RESULT_OK,
+                    new Intent().setData(picked).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+            intending(anyOf(hasAction(Intent.ACTION_OPEN_DOCUMENT), hasAction(Intent.ACTION_GET_CONTENT),
+                    hasAction(Intent.ACTION_CHOOSER))).respondWith(ok);
+            onView(withText(Clip.REPICK_BUTTON)).perform(scrollTo(), click());
             Thread.sleep(2500);
 
             Rule after = new RuleStore(Helper.app()).get(r.id);
             assertNotNull("the rule is still there", after);
-            System.out.println("THE RULE AFTER THE PICK: uri=" + after.clipUri + " path=" + after.clipPath
-                    + " error=" + after.lastError);
-            assertTrue("the rule now points at a copy inside the app", ClipStore.exists(after.clipPath));
-            assertEquals("the copy is the whole file", pickedBytes, new File(after.clipPath).length());
-            assertEquals("the old failure sentence is cleared", "", after.lastError);
-            assertNull("the stored copy plays", Actions.run(Helper.app(), after));
+            String onScreen = Helper.shell("dumpsys activity activities | grep -m2 -E 'mResumedActivity|topResumedActivity'");
+            String facts = "uri=" + after.clipUri + " path=" + after.clipPath + " error=" + after.lastError
+                    + " | on screen: " + onScreen.trim()
+                    + " | log: " + PickLog.text(Helper.app()).replace("\n", " ; ");
+            System.out.println("THE RULE AFTER THE PICK: " + facts);
+            assertTrue("the rule now points at a copy inside the app — " + facts, ClipStore.exists(after.clipPath));
+            assertEquals("the copy is the whole file — " + facts, pickedBytes, new File(after.clipPath).length());
+            assertEquals("the old failure sentence is cleared — " + facts, "", after.lastError);
+            assertNull("the stored copy plays — " + facts, Actions.run(Helper.app(), after));
             Thread.sleep(1500);
             onView(withText(Clip.repickLine())).check(doesNotExist());
             System.out.println("PICK LOG AFTER THE FIX:\n" + PickLog.text(Helper.app()));
+        } finally {
+            Intents.release();
         }
     }
 

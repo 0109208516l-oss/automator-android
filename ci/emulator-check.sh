@@ -30,12 +30,15 @@ echo "connectedDebugAndroidTest exit code: $TEST_RC"
 adb exec-out screencap -p > artifacts/02-after-tests.png || true
 
 echo "== what each test did =="
-for f in app/build/outputs/androidTest-results/connected/*.xml; do
+while IFS= read -r f; do
   echo "--- $f"
   grep -o '<testcase name="[^"]*" classname="[^"]*"' "$f" || true
   grep -o '<failure[^>]*message="[^"]*"' "$f" || true
-  sed -n '/<system-out>/,/<\/system-out>/p' "$f" | head -120 || true
-done
+  sed -n '/<system-out>/,/<\/system-out>/p' "$f" | head -200 || true
+done < <(find app/build/outputs/androidTest-results -name '*.xml' 2>/dev/null)
+
+echo "== what the app itself logged about his clip =="
+adb logcat -d -s AutomatorPick AutomatorClip 2>&1 | tail -80 || true
 
 echo "== the app still opens after a process kill (rule persistence itself is A3RuleCreatePersistTest) =="
 adb shell am force-stop com.manhazem.automator
