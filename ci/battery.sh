@@ -1,4 +1,9 @@
 #!/bin/bash
+# Old build against new build, same emulator, same stored state, same window.
 set -u
-python3 ci/battery.py ci/old-polling.apk app/build/outputs/apk/debug/app-debug.apk
+OLD="$1"
+NEW="$2"
+echo "old build: $OLD"
+echo "new build: $NEW"
+python3 ci/battery.py "$OLD" "$NEW"
 echo "battery comparison finished"

@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """Old build vs new build, same emulator, same scenario, same window.
 
-For each build: fresh install, grant the permissions, turn monitoring on, add one rule through the real
-form (battery below 15% -> vibrate), reset the battery statistics, leave the phone alone for ten minutes
-with the screen off, then read what the platform recorded for the package.
+For each build: fresh install, grant the permissions, put the same stored state in place (monitoring on,
+one time rule at 23:59 that cannot fire inside the window), start the watcher, send the app to the
+background, reset the battery statistics, leave the phone alone for ten minutes with the screen off, then
+read what the platform recorded for the package. The rule is written through run-as instead of tapped into
+the form, so both builds get exactly the same state.
 
 Two numbers are reported per build:
   * cpu seconds from /proc/<pid>/stat (utime+stime), which is exact, and
   * whatever `dumpsys batterystats` says for the package, which on an emulator is only a hint.
 """
+import json
 import os
 import re
 import subprocess
@@ -86,6 +89,34 @@ def cpu_ticks():
         return None
 
 
+BENCH_RULE = {
+    "id": "bench-time", "enabled": True, "trigger": "time", "pct": 10, "number": "",
+    "minuteOfDay": 1439, "daily": True, "action": "vibrate", "target": "", "text": "",
+    "title": "bench", "subId": -1, "simName": "", "simCarrier": "", "clipUri": "", "clipName": "",
+    "armed": True, "lastBattery": -1, "lastCharging": False, "seenCharging": False,
+    "lastCallId": "", "firedDay": "", "lastFiredAt": 0, "retryAt": 0, "lastError": "",
+}
+RULES_XML = (
+    "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
+    '    <boolean name="watch_on" value="true" />\n'
+    '    <string name="rules">' + json.dumps([BENCH_RULE], ensure_ascii=False) + "</string>\n</map>\n"
+)
+
+
+def write_rule_state():
+    """Both builds get the same stored state: monitoring on, one time rule at 23:59 that will not fire.
+
+    Written through run-as, so the comparison does not depend on tapping a spinner in a form.
+    """
+    with open('/tmp/rules_v1.xml', 'w', encoding='utf-8') as f:
+        f.write(RULES_XML)
+    print(adb('push', '/tmp/rules_v1.xml', '/data/local/tmp/rules_v1.xml'))
+    print(shell('run-as %s mkdir -p shared_prefs' % PKG))
+    print(shell('run-as %s cp /data/local/tmp/rules_v1.xml shared_prefs/rules_v1.xml' % PKG))
+    print('stored state now:')
+    print(shell('run-as %s cat shared_prefs/rules_v1.xml' % PKG))
+
+
 def prepare(apk):
     print('== fresh install of %s ==' % apk)
     print(adb('uninstall', PKG))
@@ -93,38 +124,20 @@ def prepare(apk):
     for perm in ['CALL_PHONE', 'SEND_SMS', 'READ_CALL_LOG', 'READ_PHONE_STATE', 'POST_NOTIFICATIONS']:
         shell('pm grant %s android.permission.%s' % (PKG, perm))
     shell('am force-stop %s' % PKG)
+    write_rule_state()
+    print(shell('am start-foreground-service -n %s/.WatchService -a com.manhazem.automator.USER_START' % PKG))
+    time.sleep(6)
+    print('is the service running:')
+    print(shell('dumpsys activity services %s | grep -E "ServiceRecord|isForeground|app=" | head -5' % PKG))
+    print('the app is on the screen for the picture, then it goes to the background:')
     shell('am start -n %s/.MainActivity' % PKG)
     time.sleep(3.5)
-    # one rule, through the real form: battery below 15% -> vibrate
-    tap_text('إضافة قاعدة', label='add rule')
-    time.sleep(1.5)
-    fields = [n for n in nodes() if n['cls'].endswith('EditText')]
-    print('form text fields found: %d' % len(fields))
-    if len(fields) >= 2:
-        x, y = fields[1]['center']
-        shell('input tap %d %d' % (x, y))
-        time.sleep(0.4)
-        shell('input keyevent 123')                    # move to end
-        for _ in range(3):
-            shell('input keyevent 67')                 # clear the default
-        shell('input text 15')
-        shell('input keyevent 111')
-        time.sleep(0.6)
-    else:
-        print('WARNING: the percent field was not found')
-    tap_text('يتصل برقم', label='open the action list')
-    time.sleep(1.2)
-    tap_text('يهتز', label='choose vibrate')
-    time.sleep(0.8)
-    tap_text('احفظ', label='save the rule')
-    time.sleep(2.0)
-    started = tap_text('المراقبة', label='turn monitoring on')
-    time.sleep(3.0)
     print(save('battery-%s-after-setup.txt' % TAG, '\n'.join(
         [n['text'] + ' | ' + n['desc'] for n in nodes()])))
     with open(os.path.join(ART, 'battery-%s-setup.png' % TAG), 'wb') as f:
         subprocess.run(['adb', 'exec-out', 'screencap', '-p'], stdout=f, timeout=120)
-    return started
+    shell('input keyevent 3')          # home: the app keeps running in the background
+    time.sleep(2)
 
 
 def measure(tag, apk):
@@ -150,6 +163,7 @@ def measure(tag, apk):
     if before is not None and after is not None:
         seconds = (after - before) / CLOCK_TICKS
         print('CPU over %d s wall: %.2f s  (%.2f%% of one core)' % (wall, seconds, 100.0 * seconds / wall))
+    print('device idle state:', shell('dumpsys deviceidle | grep -E "mState=|mLightState=" | head -3').strip())
     alarms_after = shell('dumpsys alarm | grep -c %s' % PKG).strip()
     print('alarm lines mentioning the package: before %s, after %s' % (alarms_before, alarms_after))
     save('battery-%s-batterystats.txt' % tag, shell('dumpsys batterystats %s' % PKG, timeout=300))
