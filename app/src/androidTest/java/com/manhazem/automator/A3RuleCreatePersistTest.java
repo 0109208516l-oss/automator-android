@@ -7,7 +7,7 @@ import static androidx.test.espresso.action.ViewActions.scrollTo;
 import static androidx.test.espresso.action.ViewActions.typeText;
 import static androidx.test.espresso.assertion.ViewAssertions.matches;
 import static androidx.test.espresso.matcher.ViewMatchers.isDisplayed;
-import static androidx.test.espresso.matcher.ViewMatchers.withHint;
+import static androidx.test.espresso.matcher.ViewMatchers.withTagValue;
 import static androidx.test.espresso.matcher.ViewMatchers.withText;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
@@ -51,7 +51,8 @@ public class A3RuleCreatePersistTest {
                         + " SIM, so the app hides the control by design");
             }
 
-            onView(withHint("رقم يتصل بيه أو يبعتله")).perform(scrollTo(), click(), typeText("01001234567"));
+            onView(withTagValue(org.hamcrest.Matchers.<Object>equalTo("rule-target")))
+                    .perform(scrollTo(), click(), typeText("01001234567"));
             closeSoftKeyboard();
             onView(withText("احفظ")).perform(click());
 

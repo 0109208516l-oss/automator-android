@@ -149,10 +149,10 @@ public class MainActivity extends Activity {
     private View ruleRow(final Rule r) {
         LinearLayout row = card();
         row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        TextView d = text((r.title == null || r.title.isEmpty() ? r.describe() : r.title), 15, INK, Typeface.BOLD);
-        row.addView(d);
-        TextView e = text(r.describe(), 13, MUTED, Typeface.NORMAL);
-        row.addView(e);
+        if (r.title != null && !r.title.isEmpty()) {
+            row.addView(text(r.title, 15, INK, Typeface.BOLD));
+        }
+        row.addView(text(r.describe(), 15, INK, Typeface.NORMAL));
         if (r.lastError != null && !r.lastError.isEmpty()) {
             TextView err = text("آخر مرة: " + r.lastError, 12, 0xFFB3261E, Typeface.NORMAL);
             row.addView(err);
@@ -256,6 +256,7 @@ public class MainActivity extends Activity {
 
         box.addView(label("رقم يتصل بيه أو يبعتله"));
         final EditText target = field(box, "", r.target, InputType.TYPE_CLASS_PHONE);
+        target.setTag("rule-target");
 
         // SIM choice: only when the phone really has more than one, and only for call or sms
         final java.util.List<Sims.Info> sims = Sims.active(this);

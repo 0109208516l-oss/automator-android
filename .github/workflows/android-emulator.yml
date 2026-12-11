@@ -62,8 +62,7 @@ jobs:
 
             echo "== instrumented tests =="
             set +e
-            ./gradlew --no-daemon connectedDebugAndroidTest \
-              -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
+            ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
             TEST_RC=$?
             echo "connectedDebugAndroidTest exit code: $TEST_RC"
             set -e
