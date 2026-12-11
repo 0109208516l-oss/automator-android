@@ -82,6 +82,22 @@ def tap_text(sub, label=None, cls=None, index=0):
     return True
 
 
+def choose_spinner(nth, entry, label=None):
+    """Opens the nth dropdown on the form and picks one entry from it."""
+    spinners = [n for n in nodes() if n['cls'].endswith('Spinner')]
+    if len(spinners) <= nth:
+        print('COULD NOT FIND: %s (spinner %d)' % (label or entry, nth))
+        return False
+    x, y = spinners[nth]['center']
+    shell('input tap %d %d' % (x, y))
+    time.sleep(1.2)
+    if tap_text(entry, label=label or entry):
+        time.sleep(0.8)
+        return True
+    shell('input keyevent 4')
+    return False
+
+
 def start_app():
     shell('am start -n %s/.MainActivity' % PKG)
     time.sleep(3.0)
@@ -151,24 +167,13 @@ def main():
     tap_text('إضافة قاعدة', label='add rule')
     time.sleep(1.5)
     shot('04-form-open.png')
-    fields = [n for n in nodes() if n['cls'].endswith('EditText')]
-    if len(fields) >= 3:
-        x, y = fields[2]['center']          # name, percent, number to call
-        shell('input tap %d %d' % (x, y))
-        time.sleep(0.4)
-        shell('input text 01001234567')
-        shell('input keyevent 111')
-        time.sleep(0.8)
-    else:
-        SKIPPED.append('the number field was not found in the form')
-    if not tap_text('يتصل برقم', label='open the action list'):
+    # condition stays «البطارية توصل نسبة» (the default); the action is «يعمل صوت» with a clip from the phone
+    if not choose_spinner(1, 'يعمل صوت', label='action list'):
         SKIPPED.append('the action list did not open')
-    time.sleep(1.2)
-    if not tap_text('يشغّل مقطع', label='choose the clip action'):
-        SKIPPED.append('the clip action was not in the list')
     time.sleep(1.0)
+    if tap_text('مقطع من تليفوني', label='the clip choice'):
+        time.sleep(0.8)
     shot('05-form-clip-action.png')
-
     if tap_text('اختار مقطع', label='open the system file picker'):
         time.sleep(3.0)
         shot('06-file-picker.png')
