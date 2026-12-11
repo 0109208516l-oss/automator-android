@@ -28,6 +28,7 @@ import java.util.List;
  */
 public class WatchService extends Service {
     public static final String ACTION_RULES_CHANGED = "com.manhazem.automator.RULES_CHANGED";
+    public static final String ACTION_USER_START = "com.manhazem.automator.USER_START";
 
     public static final String CHANNEL_ID = "watch";
     public static final int NOTIF_ID = 41;
@@ -73,7 +74,13 @@ public class WatchService extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && ACTION_RULES_CHANGED.equals(intent.getAction())) refreshTicking();
+        String action = intent == null ? null : intent.getAction();
+        if (ACTION_RULES_CHANGED.equals(action)) {
+            refreshTicking();
+        } else if (!ACTION_USER_START.equals(action) && store.watchOn()) {
+            // no action means the system restarted us after killing the service: tell him once
+            store.markSystemRestart();
+        }
         return START_STICKY;
     }
 

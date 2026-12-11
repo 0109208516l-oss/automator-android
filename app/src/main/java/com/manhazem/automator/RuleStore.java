@@ -69,6 +69,17 @@ public class RuleStore {
         return null;
     }
 
+    /** The system killed the service and brought it back: say it once, without blaming him. */
+    public void markSystemRestart() {
+        prefs.edit().putBoolean("restarted_by_system", true).apply();
+    }
+
+    public boolean takeSystemRestartNotice() {
+        boolean was = prefs.getBoolean("restarted_by_system", false);
+        if (was) prefs.edit().putBoolean("restarted_by_system", false).apply();
+        return was;
+    }
+
     public boolean watchOn() {
         return prefs.getBoolean(KEY_WATCH, false);
     }

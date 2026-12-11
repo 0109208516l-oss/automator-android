@@ -147,6 +147,12 @@ public class MainActivity extends Activity {
         boolean on = store.watchOn();
         watchBtn.setText(on ? "المراقبة: شغالة" : "المراقبة: واقفة");
         rulesBox.removeAllViews();
+        if (store.takeSystemRestartNotice()) {
+            TextView notice = text("النظام قفل التطبيق ورجّعه لوحده. الإعدادات اللي تحت بتخليه ما يقفلوش.",
+                    13, 0xFFB3261E, Typeface.NORMAL);
+            notice.setPadding(0, dp(6), 0, dp(6));
+            rulesBox.addView(notice);
+        }
         List<Rule> rules = store.load();
         if (rules.isEmpty()) {
             TextView empty = text("لسه مفيش قواعد. دوس «إضافة قاعدة» فوق.", 14, MUTED, Typeface.NORMAL);
@@ -469,6 +475,7 @@ public class MainActivity extends Activity {
         }
         store.setWatchOn(true);
         Intent svc = new Intent(this, WatchService.class);
+        svc.setAction(WatchService.ACTION_USER_START);
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc);
         else startService(svc);
         refresh();
@@ -488,11 +495,12 @@ public class MainActivity extends Activity {
         permBtn(Manifest.permission.READ_CALL_LOG, "معرفة المكالمات الفايتة");
         permBtn(Manifest.permission.READ_PHONE_STATE, "اختيار الشريحة");
         if (Build.VERSION.SDK_INT >= 33) permBtn(Manifest.permission.POST_NOTIFICATIONS, "الإشعارات");
-        Button sys = compactButton("تشغيل دائم في الخلفية");
+        // the OEM screens are the ones that decide whether the service survives on a Xiaomi, Oppo, Vivo
+        Button sys = compactButton("خلي النظام ما يقفلش التطبيق");
         sys.setTextColor(INK);
         sys.setBackgroundColor(CARD);
         sys.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openAppPermissionPage(); }
+            @Override public void onClick(View v) { openBackgroundSettings(); }
         });
         permsBox.addView(sys, buttonParams());
     }
@@ -568,6 +576,33 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "من غير الصلاحية دي القاعدة مش هتقدر تنفذ الحركة", Toast.LENGTH_LONG).show();
             }
         }
+    }
+
+    /**
+     * Opens whatever screen this phone actually uses to stop killing the app in the background. The OEM
+     * intents come first because on MIUI/HyperOS the standard settings page does not switch autostart.
+     */
+    private void openBackgroundSettings() {
+        Intent[] tries = new Intent[]{
+                new Intent().setComponent(new android.content.ComponentName("com.miui.securitycenter",
+                        "com.miui.permcenter.autostart.AutoStartManagementActivity")),
+                new Intent("miui.intent.action.OP_AUTO_START").addCategory(Intent.CATEGORY_DEFAULT),
+                new Intent("miui.intent.action.APP_PERM_EDITOR")
+                        .setComponent(new android.content.ComponentName("com.miui.securitycenter",
+                                "com.miui.permcenter.permissions.PermissionsEditorActivity"))
+                        .putExtra("extra_pkgname", getPackageName()),
+                new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())),
+        };
+        for (Intent i : tries) {
+            try {
+                if (i.resolveActivity(getPackageManager()) == null) continue;
+                startActivity(i);
+                return;
+            } catch (Throwable ignored) {
+            }
+        }
+        Toast.makeText(this, "مفيش شاشة إعدادات أقدر أفتحها", Toast.LENGTH_LONG).show();
     }
 
     private void openAppPermissionPage() {
