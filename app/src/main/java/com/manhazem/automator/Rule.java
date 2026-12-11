@@ -121,8 +121,8 @@ public class Rule {
 
     public static String describeTrigger(Rule r) {
         switch (r.trigger) {
-            case BATTERY_BELOW: return "البطارية توصل " + r.pct + "%";
-            case BATTERY_ABOVE: return "البطارية ترجع فوق " + r.pct + "%";
+            case BATTERY_BELOW: return "البطارية نزلت لـ " + r.pct + "% أو أقل";
+            case BATTERY_ABOVE: return "البطارية وصلت لـ " + r.pct + "% أو أكتر";
             case CHARGER_ON: return "الشاحن يتوصل";
             case CHARGER_OFF: return "الشاحن يتفصل";
             case MISSED_CALL: return r.number.isEmpty() ? "مكالمة فايتة من أي رقم" : "مكالمة فايتة من " + r.number;

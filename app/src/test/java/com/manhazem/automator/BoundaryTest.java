@@ -127,6 +127,26 @@ public class BoundaryTest {
         check("below: a rule made while high fires on the real crossing, not swallowed as the first reading",
                 at(madeWhileHigh, 20), "did not fire");
 
+        // ---- the exact rule he made: «البطارية وصلت لـ ٩٩٪ أو أكتر» ----
+        Rule at99 = rule(Rule.BATTERY_ABOVE, 99);
+        RuleEngine.prime(at99, new RuleEngine.Snapshot().at(1L, "2026-12-11", 600).battery(50, false));
+        check("at-or-more 99: does not fire at 98", !at(at99, 98), "fired");
+        check("at-or-more 99: fires at 99", at(at99, 99), "did not fire");
+
+        Rule at100 = rule(Rule.BATTERY_ABOVE, 100);
+        RuleEngine.prime(at100, new RuleEngine.Snapshot().at(1L, "2026-12-11", 600).battery(50, false));
+        check("at-or-more 100: does not fire at 99", !at(at100, 99), "fired");
+        check("at-or-more 100: fires at 100, which is how he says full", at(at100, 100), "did not fire");
+
+        // ---- the words on the dropdown and on the card ----
+        Rule below20 = rule(Rule.BATTERY_BELOW, 20);
+        check("the card says the level and «أو أقل»",
+                Rule.describeTrigger(below20).contains("أو أقل"), Rule.describeTrigger(below20));
+        check("the card says the level and «أو أكتر»",
+                Rule.describeTrigger(at100).contains("أو أكتر"), Rule.describeTrigger(at100));
+        check("the card for his rule reads as a sentence",
+                Rule.describeTrigger(at100).equals("البطارية وصلت لـ 100% أو أكتر"), Rule.describeTrigger(at100));
+
         System.out.println();
         System.out.println("passed " + passed + ", failed " + failed);
         return failed;
