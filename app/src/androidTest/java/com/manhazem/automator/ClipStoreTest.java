@@ -92,6 +92,9 @@ public class ClipStoreTest {
         String err = Actions.run(Helper.app(), r);
         System.out.println("PLAYING THE STORED COPY RETURNED: " + (err == null ? "no error" : err));
         assertNull("the stored copy plays without an error", err);
+        // let this clip finish and put the media volume back before the next test measures it
+        Thread.sleep(2500);
+        System.out.println("THE CLIP FINISHED BEFORE THE NEXT TEST");
 
         ClipStore.delete(copy);
         assertFalse("the copy is gone when the rule is deleted", ClipStore.exists(copy));
