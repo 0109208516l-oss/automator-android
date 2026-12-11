@@ -66,18 +66,50 @@ public class ClipTest {
         check("restoring an untouched volume changes nothing", untouched.applied == -1 && !untouched.touched(),
                 "applied " + untouched.applied);
 
-        // 4. a file that was deleted or moved says so, instead of failing silently
+        // 4. a file the app cannot open says exactly that, and never claims the file is gone
         Rule gone = clipRule("content://media/external/audio/media/42", "نغمة.mp3");
         Recorder missing = new Recorder();
-        missing.answer = Clip.missingMessage(gone);
+        missing.answer = Clip.unreadableMessage(gone);
         RuleEngine.runAll(new ArrayList<Rule>(java.util.Arrays.asList(gone)), lowBattery(), missing, 2000L);
-        check("a missing clip is reported on the rule",
-                gone.lastError != null && gone.lastError.contains("مش موجود") && gone.lastError.contains("نغمة.mp3"),
+        check("a clip the app cannot open is reported on the rule",
+                gone.lastError != null && gone.lastError.contains("مش قادر أفتحه")
+                        && gone.lastError.contains("نغمة.mp3"),
                 "error " + gone.lastError);
-        check("a missing clip does not crash the loop", missing.fired.size() == 1, "fired " + missing.fired.size());
+        check("the rule never claims the file is missing from the phone",
+                gone.lastError != null && !gone.lastError.contains("مش موجود في التليفون"),
+                "error " + gone.lastError);
+        check("a clip that cannot be opened does not crash the loop", missing.fired.size() == 1, "fired " + missing.fired.size());
         Rule unnamed = clipRule("content://media/external/audio/media/42", "");
-        check("a missing clip with no name still reads plainly",
-                Clip.missingMessage(unnamed).contains("المقطع اللي اخترته"), Clip.missingMessage(unnamed));
+        check("the same sentence with no file name still reads plainly",
+                Clip.unreadableMessage(unnamed).contains("المقطع اللي اخترته"), Clip.unreadableMessage(unnamed));
+
+        // the card's own fix line: it says the rule still points at the old file, not that the file is gone
+        String line = Clip.repickLine();
+        check("the card says the rule still points at the old file",
+                line.contains("الملف القديم") && line.contains("مش قادر يفتحه"), line);
+        check("the card does not claim the file is missing",
+                !line.contains("مش موجود") && !line.contains("التليفون"), line);
+        check("the one-tap fix is named on the card", Clip.REPICK_BUTTON.contains("اختار المقطع تاني"), Clip.REPICK_BUTTON);
+
+        // when the card must offer the fix, and when it must not
+        Rule needsFix = clipRule("content://media/external/audio/media/42", "نغمة.mp3");
+        check("a rule whose clip cannot be opened gets the one-tap fix",
+                Clip.needsRepick(needsFix, false), "no fix offered");
+        check("a rule whose clip opens right now gets no fix",
+                !Clip.needsRepick(needsFix, true), "fix offered although the clip opens");
+        Rule noClipAtAll = new Rule();
+        noClipAtAll.action = Rule.SOUND;
+        check("a rule with no clip on record gets no fix line", !Clip.needsRepick(noClipAtAll, false), "fix offered");
+        Rule callRule = new Rule();
+        callRule.action = Rule.CALL;
+        callRule.clipUri = "content://media/external/audio/media/42";
+        check("a rule that does not play a clip gets no fix line", !Clip.needsRepick(callRule, false), "fix offered");
+
+        // a stored failure that is no longer true must not keep being printed
+        check("an old 'cannot open the clip' line is recognised as stale",
+                Clip.isClipComplaint(Clip.unreadableMessage(gone))
+                        && Clip.isClipComplaint("«نغمة.mp3» مش موجود في التليفون")
+                        && !Clip.isClipComplaint("مفيش صلاحية") && !Clip.isClipComplaint(""), "isClipComplaint");
 
         // 5. what counts as a chosen clip
         check("no clip means no clip",

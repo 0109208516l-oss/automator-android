@@ -53,10 +53,13 @@ public class ClipStore {
         } catch (Throwable ignored) {
         }
         if (size > MAX_BYTES) throw new Exception("الملف كبير أوي. اختار مقطع أصغر من ٢٠ ميجا.");
+        PickLog.step(ctx, "copy: the provider says the file is «" + displayName + "», "
+                + (size >= 0 ? size + " bytes" : "size unknown") + " at " + uri);
 
         long lengthMs = -1;
         try (InputStream probe = cr.openInputStream(uri)) {
             if (probe == null) throw new Exception("مقدرتش أقرا الملف");
+            PickLog.step(ctx, "copy: reading it into the app");
             File probeFile = new File(folder(ctx), "probe");
             try (FileOutputStream out = new FileOutputStream(probeFile)) {
                 byte[] buf = new byte[65536];
@@ -72,6 +75,7 @@ public class ClipStore {
                 }
                 size = total;
             }
+            PickLog.step(ctx, "copy: " + size + " bytes read");
             MediaMetadataRetriever mmr = new MediaMetadataRetriever();
             try {
                 mmr.setDataSource(probeFile.getAbsolutePath());
@@ -90,13 +94,18 @@ public class ClipStore {
             if (!probeFile.renameTo(dest)) {
                 throw new Exception("مقدرتش أحفظ المقطع في التطبيق");
             }
+            PickLog.step(ctx, "copy: stored at " + dest.getAbsolutePath() + " (" + dest.length() + " bytes, "
+                    + (dest.isFile() && dest.length() == size ? "checked" : "SIZE MISMATCH") + ", "
+                    + lengthMs + " ms)");
             Log.i(TAG, "clip copied into the app: " + dest.getAbsolutePath() + " (" + size + " bytes, "
                     + lengthMs + " ms)");
             return dest.getAbsolutePath();
         } catch (Exception e) {
+            PickLog.step(ctx, "copy: stopped — " + e.getMessage());
             throw e;
         } catch (Throwable t) {
             Log.w(TAG, "could not copy the clip in: " + t);
+            PickLog.step(ctx, "copy: stopped — " + t);
             throw new Exception("مقدرتش أقرا الملف. جرب ملف تاني.");
         }
     }

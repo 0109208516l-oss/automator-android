@@ -154,6 +154,41 @@ def main():
     time.sleep(1.5)
     print('form now: ' + texts()[:400])
     shot('form-with-sentence.png')
+
+    print('== a rule whose clip the app cannot open: the card offers the fix ==')
+    broken = dict(rule)
+    broken.update({"id": "shown-2", "action": "sound", "target": "", "text": "",
+                   "clipUri": "content://media/external/audio/media/999999",
+                   "clipName": "old-ring.mp3", "clipPath": "",
+                   "lastError": "«old-ring.mp3» مش موجود في التليفون"})
+    broken.pop('pct', None)
+    broken['pct'] = 100
+    xml2 = ("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
+            '    <boolean name="watch_on" value="true" />\n'
+            '    <string name="rules">' + json.dumps([broken], ensure_ascii=False) + "</string>\n</map>\n")
+    with open('/tmp/shown-broken.xml', 'w', encoding='utf-8') as f:
+        f.write(xml2)
+    shell('am force-stop %s' % PKG)
+    adb('push', '/tmp/shown-broken.xml', '/data/local/tmp/shown-broken.xml')
+    shell('run-as %s cp /data/local/tmp/shown-broken.xml shared_prefs/rules_v1.xml' % PKG)
+    shell('am start -n %s/.MainActivity' % PKG)
+    time.sleep(4)
+    card = texts()
+    print('the broken-clip card: ' + card[:400])
+    shot('card-with-fix.png')
+    ok = True
+    if 'الملف القديم' not in card or 'مش قادر يفتحه' not in card:
+        print('THE CARD DOES NOT SAY THE TRUTH ABOUT THE OLD FILE')
+        ok = False
+    if 'اختار المقطع تاني' not in card:
+        print('THE CARD DOES NOT OFFER THE ONE-TAP FIX')
+        ok = False
+    if 'مش موجود في التليفون' in card:
+        print('THE CARD STILL CLAIMS THE FILE IS MISSING')
+        ok = False
+    if not ok:
+        return 1
+    print('THE CARD SAYS THE TRUTH AND OFFERS THE FIX ON ITSELF')
     return 0
 
 

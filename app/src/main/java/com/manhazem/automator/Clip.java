@@ -27,12 +27,42 @@ public class Clip {
         return Math.min(reportedMs, MAX_MS);
     }
 
-    /** Said on the rule when the file was deleted or moved since he picked it. */
-    public static String missingMessage(Rule r) {
+    /**
+     * Said on the rule when the app cannot open the clip it plays any more. The file itself is usually still
+     * on the phone: what broke is the app's hold on where it was, so the words must not claim it is gone.
+     */
+    public static String unreadableMessage(Rule r) {
         String name = (r == null || r.clipName == null || r.clipName.isEmpty())
                 ? "المقطع اللي اخترته"
                 : "«" + r.clipName + "»";
-        return name + " مش موجود في التليفون";
+        return name + ": مش قادر أفتحه. القاعدة لسه بتشاور على الملف القديم، اختار المقطع تاني من الكارت.";
+    }
+
+    /** The card's line for a rule whose clip cannot be opened, whatever happened to the original file. */
+    public static String repickLine() {
+        return "القاعدة دي لسه بتشاور على الملف القديم، والتطبيق مش قادر يفتحه خلاص. "
+                + "اختار المقطع تاني مرة واحدة وهيتحفظ جوه التطبيق.";
+    }
+
+    public static final String REPICK_BUTTON = "اختار المقطع تاني";
+
+    /**
+     * Is this stored error the old "I cannot open the clip" sentence? Once the clip can be opened again that
+     * sentence is no longer true, so the card must stop printing it instead of repeating an old failure.
+     */
+    public static boolean isClipComplaint(String message) {
+        if (message == null || message.isEmpty()) return false;
+        return message.contains("مش قادر أفتحه") || message.contains("مش موجود في التليفون");
+    }
+
+    /**
+     * Whether the card must offer the one-tap fix: a rule that plays his own clip, has one on record, and
+     * neither the app's copy nor the file the rule still points at can be opened right now.
+     */
+    public static boolean needsRepick(Rule r, boolean clipOpenable) {
+        if (r == null) return false;
+        boolean playsHisClip = Rule.SOUND.equals(r.action) || Rule.CLIP.equals(r.action);
+        return playsHisClip && hasClip(r) && !clipOpenable;
     }
 
     /**

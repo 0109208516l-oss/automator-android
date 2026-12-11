@@ -1,6 +1,7 @@
 package com.manhazem.automator;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -110,9 +111,10 @@ public class Z2ClipTest {
         r.clipName = "نغمة.mp3";
         String err = Actions.run(Helper.app(), r);
         System.out.println("MISSING CLIP RETURNED: " + err);
-        assertNotNull("a missing file is reported, not swallowed", err);
-        assertTrue("the report says the file is not there", err.contains("مش موجود"));
+        assertNotNull("a clip that cannot be opened is reported, not swallowed", err);
+        assertTrue("the report says the app cannot open it", err.contains("مش قادر أفتحه"));
         assertTrue("the report names the file", err.contains("نغمة.mp3"));
+        assertFalse("the report does not claim the file left the phone", err.contains("مش موجود في التليفون"));
 
         Rule noClip = new Rule();
         noClip.action = Rule.CLIP;

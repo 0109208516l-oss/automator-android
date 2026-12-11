@@ -144,26 +144,39 @@ public class Actions {
     private static final Clip.VolumeSteps volume = new Clip.VolumeSteps();
 
     private static String clip(Context ctx, Rule rule) {
-        if (!Clip.hasClip(rule)) return "مفيش مقطع متختار";
+        if (!Clip.hasClip(rule)) {
+            PickLog.step(ctx, "play: this rule has no clip at all");
+            return "مفيش مقطع متختار";
+        }
         stopClip();
 
         // the app's own copy first: it cannot go missing because he moved, renamed or deleted the original
         Uri source = null;
         if (rule.clipPath != null && !rule.clipPath.isEmpty() && new java.io.File(rule.clipPath).isFile()) {
             source = Uri.fromFile(new java.io.File(rule.clipPath));
+            PickLog.step(ctx, "play: from the app's own copy " + rule.clipPath
+                    + " (" + new java.io.File(rule.clipPath).length() + " bytes)");
         } else if (rule.clipUri != null && !rule.clipUri.isEmpty()) {
             source = Uri.parse(rule.clipUri);
+            PickLog.step(ctx, "play: the app has no copy, so it is trying the old file " + rule.clipUri
+                    + (rule.clipPath == null || rule.clipPath.isEmpty() ? "" : " (the copy it expects is gone: " + rule.clipPath + ")"));
+        } else {
+            PickLog.step(ctx, "play: the rule has neither a copy nor a file to open");
         }
         AssetFileDescriptor afd;
+        Throwable why = null;
         try {
             afd = source == null ? null : ctx.getContentResolver().openAssetFileDescriptor(source, "r");
         } catch (Throwable t) {
             afd = null;                       // deleted, moved, or the permission was taken away
+            why = t;
         }
         if (afd == null) {
-            Log.w(TAG, "clip is gone: " + rule.clipName + " (" + rule.clipUri + ")");
-            return Clip.missingMessage(rule);
+            Log.w(TAG, "clip cannot be opened: " + rule.clipName + " (" + source + ")");
+            PickLog.step(ctx, "play: could not open " + source + (why == null ? "" : " — " + why));
+            return Clip.unreadableMessage(rule);
         }
+        PickLog.step(ctx, "play: opened " + source);
 
         final AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
         try {
@@ -194,8 +207,9 @@ public class Actions {
             });
             mp.start();
             currentClip = mp;
-            Log.i(TAG, "clip started: " + rule.clipName + " (" + mp.getDuration() + " ms, capped at "
-                    + Clip.playMs(mp.getDuration()) + " ms), media volume " + (am == null ? "unknown" : volume.applied));
+            PickLog.step(ctx, "play: started «" + rule.clipName + "» (" + mp.getDuration() + " ms, capped at "
+                    + Clip.playMs(mp.getDuration()) + " ms), media volume "
+                    + (am == null ? "unknown" : volume.applied));
 
             final MediaPlayer capped = mp;
             new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
@@ -206,6 +220,7 @@ public class Actions {
             return null;
         } catch (Throwable t) {
             if (am != null) restoreVolume(am);
+            PickLog.step(ctx, "play: the player refused it — " + t);
             return "مش عارف يشغّل المقطع";
         }
     }

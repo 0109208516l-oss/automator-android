@@ -234,23 +234,39 @@ public class MainActivity extends Activity {
             row.addView(text(r.title, 15, INK, Typeface.BOLD));
         }
         row.addView(text(r.describe(), 15, INK, Typeface.NORMAL));
-        if (Rule.SOUND.equals(r.action) && (r.clipUri != null && !r.clipUri.isEmpty() || r.clipPath != null && !r.clipPath.isEmpty())
-                && !ClipStore.exists(r.clipPath) && !Clip.hasClip(r)) {
-            row.addView(text("المقطع مش موجود. اختار مقطع تاني وهيتحفظ جوه التطبيق.", 12, 0xFFB3261E, Typeface.NORMAL));
-            Button fix = compactButton("اختار مقطع تاني");
+        boolean clipOpenable = clipOpenable(r);
+        if (Clip.needsRepick(r, clipOpenable)) {
+            TextView fixLine = text(Clip.repickLine(), 13, 0xFFB3261E, Typeface.NORMAL);
+            fixLine.setPadding(0, dp(6), 0, dp(6));
+            row.addView(fixLine);
+            Button fix = new Button(this);
+            fix.setText(Clip.REPICK_BUTTON);
+            fix.setAllCaps(false);
+            fix.setTextSize(15);
+            fix.setTextColor(0xFFFFFFFF);
+            fix.setBackgroundColor(ACCENT);
             fix.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     pickingForRule = r.id;
+                    PickLog.step(MainActivity.this, "he tapped «" + Clip.REPICK_BUTTON + "» on the card of rule " + r.id);
                     pickClip();
                 }
             });
             row.addView(fix);
         }
+        if (Rule.SOUND.equals(r.action) || Rule.CLIP.equals(r.action)) {
+            Button tryIt = compactButton("جرّب الصوت دلوقتي");
+            tryIt.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { testClip(r); }
+            });
+            row.addView(tryIt);
+        }
         if (r.lastFiredAt > 0) {
             java.text.DateFormat f = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT);
             row.addView(text("اشتغلت " + f.format(new java.util.Date(r.lastFiredAt)), 12, 0xFF1B6E4A, Typeface.NORMAL));
         }
-        if (r.lastError != null && !r.lastError.isEmpty()) {
+        // a stored clip failure is never printed as-is: the card's own line above says it truthfully
+        if (r.lastError != null && !r.lastError.isEmpty() && !Clip.isClipComplaint(r.lastError)) {
             TextView err = text("آخر مرة: " + r.lastError, 12, 0xFFB3261E, Typeface.NORMAL);
             row.addView(err);
         }
@@ -580,6 +596,12 @@ public class MainActivity extends Activity {
      * no picker at all, the form says so instead of the tap doing nothing.
      */
     private void pickClip() {
+        // the phone can kill this app while the picker is in front of it, so what this pick is for is written
+        // down before the picker opens, and read back from disk when the file comes in
+        PickState.save(this, pickingForRule, pickedClipUri, pickedClipName, pickedClipPath,
+                formDialog != null && formDialog.isShowing());
+        PickLog.step(this, "opening the picker for "
+                + (pickingForRule.isEmpty() ? "the form" : "rule " + pickingForRule));
         Intent open = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         open.addCategory(Intent.CATEGORY_OPENABLE);
         open.setType("audio/*");
@@ -593,17 +615,17 @@ public class MainActivity extends Activity {
         for (int i = 0; i < routes.length; i++) {
             try {
                 if (routes[i].resolveActivity(getPackageManager()) == null) {
-                    Log.i(PICK_TAG, names[i] + ": nothing on this phone answers it");
+                    PickLog.step(this, "picker route " + names[i] + ": nothing on this phone answers it");
                     continue;
                 }
-                Log.i(PICK_TAG, "opening the picker with " + names[i]);
+                PickLog.step(this, "picker route " + names[i] + " opened");
                 startActivityForResult(routes[i], PICK_CLIP);
                 return;
             } catch (Throwable t) {
-                Log.w(PICK_TAG, names[i] + " did not open: " + t);
+                PickLog.step(this, "picker route " + names[i] + " did not open: " + t);
             }
         }
-        Log.w(PICK_TAG, "no file picker on this phone");
+        PickLog.step(this, "no file picker on this phone");
         showClipHint("مفيش تطبيق على التليفون بيفتح الملفات. نزّل مدير ملفات من المتجر وجرب تاني.");
     }
 
@@ -636,58 +658,85 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode != PICK_CLIP) return;
-        Log.i(PICK_TAG, "the picker came back, result " + resultCode + ", data " + (data == null ? "none" : "yes"));
+        // read back what this pick was for, in case the phone killed us while the picker was open
+        String forRule = pickingForRule.isEmpty() ? PickState.ruleId(this) : pickingForRule;
+        boolean formWasOpen = (formDialog != null && formDialog.isShowing()) || PickState.formWasOpen(this);
+        Uri cameBack = data == null ? null : data.getData();
+        PickLog.step(this, "picker came back: result " + resultCode + ", file "
+                + (cameBack == null ? "none" : cameBack)
+                + (forRule.isEmpty() ? " (for the form)" : " (for rule " + forRule + ")"));
         if (resultCode != RESULT_OK || data == null || data.getData() == null) {
-            restoreForm();
+            pickingForRule = "";
+            PickState.clear(this);
+            PickLog.step(this, "nothing was picked, no rule was touched");
+            if (formWasOpen) restoreForm();
             return;
         }
         Uri uri = data.getData();
         try {
             // this is what keeps the file readable tomorrow, and after a reboot
             getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            Log.i(PICK_TAG, "kept read access to " + uri);
+            PickLog.step(this, "kept read access to the file");
         } catch (Throwable t) {
-            Log.w(PICK_TAG, "could not keep access to " + uri + ": " + t);
+            PickLog.step(this, "could not keep access to the file (that is fine, the copy is what plays): " + t);
         }
+        final boolean canOpen = openable(uri);
+        PickLog.step(this, "the picker gave back " + uri + " (scheme " + uri.getScheme() + "), can the app open it now? "
+                + (canOpen ? "yes" : "no"));
         final String name = nameOf(uri);
-        Log.i(PICK_TAG, "clip chosen: " + name + " (" + uri + "), copying it into the app");
+        PickLog.step(this, "its name is «" + name + "»");
         String copy;
         try {
             copy = ClipStore.copyIn(this, uri, name);
         } catch (Exception e) {
             String why = e.getMessage() == null ? "مقدرتش أحفظ المقطع في التطبيق" : e.getMessage();
-            Log.w(PICK_TAG, "could not copy the clip in: " + why);
+            PickLog.step(this, "the copy failed: " + why);
             showClipHint(why);
-            restoreForm();
-            return;
-        }
-        if (!pickingForRule.isEmpty()) {
-            Rule target = store.get(pickingForRule);
             pickingForRule = "";
-            if (target != null) {
-                ClipStore.delete(target.clipPath);
-                target.clipUri = uri.toString();
-                target.clipName = name;
-                target.clipPath = copy;
-                target.armed = true;
-                target.primed = false;
-                store.put(target);
-                refresh();
-                tellService();
-                Toast.makeText(this, "المقطع اتحفظ جوه التطبيق", Toast.LENGTH_LONG).show();
-            }
-            restoreForm();
+            PickState.clear(this);
+            if (formWasOpen) restoreForm();
             return;
         }
+        long bytes = new java.io.File(copy).length();
+        PickLog.step(this, "the copy finished: " + copy + " (" + bytes + " bytes, "
+                + (ClipStore.exists(copy) ? "checked and it is there" : "MISSING right after copying") + ")");
+        if (!forRule.isEmpty()) {
+            pickingForRule = "";
+            PickState.clear(this);
+            Rule target = store.get(forRule);
+            if (target == null) {
+                PickLog.step(this, "the rule this was for is gone, the copy is not used by anything");
+                ClipStore.delete(copy);
+                if (formWasOpen) restoreForm();
+                return;
+            }
+            ClipStore.delete(target.clipPath);
+            target.clipUri = uri.toString();
+            target.clipName = name;
+            target.clipPath = copy;
+            target.lastError = "";          // the old failure is not true any more
+            target.armed = true;
+            target.primed = false;
+            store.put(target);
+            PickLog.step(this, "the rule now plays from " + target.clipPath + " (old file it pointed at: "
+                    + target.clipUri + ")");
+            refresh();
+            tellService();
+            Toast.makeText(this, "المقطع اتحفظ جوه التطبيق", Toast.LENGTH_LONG).show();
+            if (formWasOpen) restoreForm();
+            return;
+        }
+        PickState.clear(this);
         pickedClipUri = uri.toString();
         pickedClipName = name;
         pickedClipPath = copy;
+        PickLog.step(this, "the form now holds «" + name + "» at " + copy);
         if (clipBtnRef != null) {
             clipBtnRef.setText("المقطع: " + name);
         }
         if (clipHint != null) clipHint.setVisibility(View.GONE);
         Toast.makeText(this, "المقطع اتحفظ جوه التطبيق", Toast.LENGTH_SHORT).show();
-        restoreForm();
+        if (formWasOpen) restoreForm();
     }
 
     private String nameOf(Uri uri) {
@@ -753,6 +802,105 @@ public class MainActivity extends Activity {
             @Override public void onClick(View v) { openBackgroundSettings(); }
         });
         permsBox.addView(sys, buttonParams());
+
+        // what the app did with his clip, in words he can send to me from the phone itself
+        Button diag = compactButton("تشخيص المقطع");
+        diag.setTextColor(INK);
+        diag.setBackgroundColor(CARD);
+        diag.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showClipDiagnostics(); }
+        });
+        permsBox.addView(diag, buttonParams());
+    }
+
+    /**
+     * Every clip rule and what the app knows about its file right now, then the step-by-step log of the last
+     * picks, with a button that puts the whole thing on the clipboard so he can paste it in a message.
+     */
+    private void showClipDiagnostics() {
+        StringBuilder sb = new StringBuilder();
+        boolean any = false;
+        for (Rule r : store.load()) {
+            if (!(Rule.SOUND.equals(r.action) || Rule.CLIP.equals(r.action))) continue;
+            any = true;
+            sb.append(r.describe()).append('\n');
+            sb.append("الملف اللي القاعدة بتشاور عليه: ").append(r.clipUri.isEmpty() ? "مفيش" : r.clipUri).append('\n');
+            if (r.clipPath.isEmpty()) {
+                sb.append("نسخة جوه التطبيق: مفيش\n");
+            } else {
+                long size = ClipStore.exists(r.clipPath) ? new java.io.File(r.clipPath).length() : -1;
+                sb.append("نسخة جوه التطبيق: ").append(r.clipPath)
+                        .append(size >= 0 ? " (" + size + " بايت)" : " (مش موجودة)").append('\n');
+            }
+            sb.append("التطبيق يقدر يفتحه دلوقتي؟ ").append(clipOpenable(r) ? "أيوه" : "لأ").append('\n');
+            sb.append("آخر خطأ: ").append(r.lastError.isEmpty() ? "مفيش" : r.lastError).append('\n');
+            sb.append('\n');
+        }
+        if (!any) sb.append("مفيش قواعد صوت\n\n");
+        sb.append("--- سجل آخر المحاولات (الأحدث فوق) ---\n");
+        String log = PickLog.text(this);
+        sb.append(log.isEmpty() ? "مفيش حاجة متسجلة" : log);
+        final String body = sb.toString();
+
+        TextView t = text(body, 12, INK, Typeface.NORMAL);
+        t.setTextIsSelectable(true);
+        t.setPadding(dp(10), dp(8), dp(10), dp(8));
+        ScrollView sc = new ScrollView(this);
+        sc.addView(t);
+        new AlertDialog.Builder(this)
+                .setTitle("تشخيص المقطع")
+                .setView(sc)
+                .setPositiveButton("انسخ", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                                getSystemService(CLIPBOARD_SERVICE);
+                        if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("تشخيص المقطع", body));
+                        Toast.makeText(MainActivity.this, "اتنسخ، ابعته في رسالة", Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNeutralButton("امسح السجل", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) { PickLog.clear(MainActivity.this); }
+                })
+                .setNegativeButton("قفل", null)
+                .show();
+    }
+
+    /** Plays a rule's sound right now, so he can see it work without waiting for the trigger. */
+    private void testClip(final Rule r) {
+        PickLog.step(this, "he tapped «جرّب الصوت دلوقتي» on rule " + r.id);
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final String err = Actions.run(MainActivity.this, r);
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        r.lastError = err == null ? "" : err;
+                        if (err == null) r.lastFiredAt = System.currentTimeMillis();
+                        store.put(r);
+                        PickLog.step(MainActivity.this, "the test play "
+                                + (err == null ? "worked" : "failed: " + err));
+                        Toast.makeText(MainActivity.this, err == null ? "المقطع اشتغل" : err, Toast.LENGTH_LONG).show();
+                        refresh();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    /** Can the app open this rule's clip right now: its own copy, or the file the rule still points at. */
+    private boolean clipOpenable(Rule r) {
+        if (ClipStore.exists(r.clipPath)) return true;
+        return r.clipUri != null && !r.clipUri.isEmpty() && openable(Uri.parse(r.clipUri));
+    }
+
+    /** Whether a file can really be read, asked the same way the player will ask. */
+    private boolean openable(Uri uri) {
+        if (uri == null) return false;
+        try (android.content.res.AssetFileDescriptor a =
+                     getContentResolver().openAssetFileDescriptor(uri, "r")) {
+            return a != null;
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     /** One button per permission, labelled by what it lets a rule do. */
