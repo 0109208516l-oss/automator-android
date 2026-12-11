@@ -67,6 +67,17 @@ public class MainActivity extends Activity {
         super.onCreate(saved);
         store = new RuleStore(this);
         setContentView(buildScreen());
+        // if monitoring is on, opening the app makes sure the watcher is really running again, even if the
+        // system stopped it behind his back
+        if (store.watchOn() && !store.load().isEmpty()) {
+            try {
+                Intent svc = new Intent(this, WatchService.class);
+                svc.setAction(WatchService.ACTION_USER_START);
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc);
+                else startService(svc);
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     @Override protected void onResume() {

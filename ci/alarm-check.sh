@@ -12,10 +12,10 @@ adb shell run-as $PKG cp /data/local/tmp/rules_v1.xml shared_prefs/rules_v1.xml
 echo "== stored state =="
 adb shell run-as $PKG cat shared_prefs/rules_v1.xml
 
-echo "== start the watcher =="
-adb shell am start-foreground-service -n $PKG/.WatchService -a $PKG.USER_START
+echo "== start the watcher by opening the app (the service is not exported, so adb cannot start it) =="
+adb shell am start -n $PKG/.MainActivity
 sleep 8
-adb shell dumpsys activity services $PKG | grep -E "ServiceRecord|isForeground" | head -3
+adb shell dumpsys activity services $PKG | grep -E "ServiceRecord|isForeground|app=" | head -5
 
 echo "== alarms the system holds for the app =="
 adb shell dumpsys alarm > artifacts/alarm-dump.txt 2>&1

@@ -125,13 +125,11 @@ def prepare(apk):
         shell('pm grant %s android.permission.%s' % (PKG, perm))
     shell('am force-stop %s' % PKG)
     write_rule_state()
-    print(shell('am start-foreground-service -n %s/.WatchService -a com.manhazem.automator.USER_START' % PKG))
+    print('opening the app starts the watcher (the service is not exported, so adb cannot start it):')
+    shell('am start -n %s/.MainActivity' % PKG)
     time.sleep(6)
     print('is the service running:')
     print(shell('dumpsys activity services %s | grep -E "ServiceRecord|isForeground|app=" | head -5' % PKG))
-    print('the app is on the screen for the picture, then it goes to the background:')
-    shell('am start -n %s/.MainActivity' % PKG)
-    time.sleep(3.5)
     print(save('battery-%s-after-setup.txt' % TAG, '\n'.join(
         [n['text'] + ' | ' + n['desc'] for n in nodes()])))
     with open(os.path.join(ART, 'battery-%s-setup.png' % TAG), 'wb') as f:
@@ -172,7 +170,9 @@ def measure(tag, apk):
     for line in charged.splitlines():
         if 'Estimated power use' in line or 'mAh' in line or 'cpu=' in line:
             print(line.strip()[:200])
-    save('battery-%s-alarm.txt' % tag, shell('dumpsys alarm | grep -A2 -B2 %s' % PKG))
+    save('battery-%s-alarm.txt' % tag, shell('dumpsys alarm > /sdcard/alarm.txt; grep -i -A4 -B4 %s /sdcard/alarm.txt | head -40; echo "lines mentioning the package: $(grep -ci %s /sdcard/alarm.txt)"' % (PKG, PKG)))
+    print('how the platform saw the process during the window:')
+    print(shell('dumpsys batterystats %s | grep -E "Cached for|Total running|Total cpu time|Proc |CPU:" | head -8' % PKG))
     print('== end of %s ==' % tag)
 
 
