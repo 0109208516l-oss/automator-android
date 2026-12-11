@@ -36,6 +36,8 @@ public class Actions {
                 case Rule.SMS:
                     return sms(ctx, rule);
                 case Rule.SOUND:
+                    // one action, two ways: the app's own loud sound, or the file he picked
+                    if (rule.clipUri != null && !rule.clipUri.isEmpty()) return clip(ctx, rule);
                     return sound(ctx);
                 case Rule.VIBRATE:
                     return vibrate(ctx);

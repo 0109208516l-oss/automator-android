@@ -18,7 +18,7 @@ public class Rule {
     public static final String SMS = "sms";
     public static final String SOUND = "sound";
     public static final String VIBRATE = "vibrate";
-    public static final String CLIP = "clip";     // play a sound file he picked
+    public static final String CLIP = "clip";     // old name for «يعمل صوت» with a file; kept for old rules
 
     public String id = UUID.randomUUID().toString();
     public boolean enabled = true;
@@ -88,6 +88,7 @@ public class Rule {
         r.minuteOfDay = o.optInt("minuteOfDay", 7 * 60);
         r.daily = o.optBoolean("daily", true);
         r.action = o.optString("action", CALL);
+        if (CLIP.equals(r.action)) r.action = SOUND;      // the old clip action is «يعمل صوت» with a file now
         r.target = o.optString("target", "");
         r.text = o.optString("text", "");
         r.title = o.optString("title", "");
@@ -134,7 +135,11 @@ public class Rule {
         switch (r.action) {
             case CALL: return "يتصل بـ " + r.target + simSuffix(r);
             case SMS: return "يبعت رسالة لـ " + r.target + simSuffix(r);
-            case SOUND: return "يعمل صوت عالي";
+            case SOUND:
+                if (r.clipUri != null && !r.clipUri.isEmpty()) {
+                    return "يشغّل مقطع" + (r.clipName == null || r.clipName.isEmpty() ? "" : " («" + r.clipName + "»)");
+                }
+                return "يعمل صوت عالي";
             case VIBRATE: return "يهتز";
             case CLIP: return "يشغّل مقطع" + (r.clipName == null || r.clipName.isEmpty() ? "" : " («" + r.clipName + "»)");
             default: return r.action;

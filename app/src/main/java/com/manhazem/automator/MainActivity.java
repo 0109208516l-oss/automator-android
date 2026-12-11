@@ -14,6 +14,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.InputType;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -48,10 +49,13 @@ public class MainActivity extends Activity {
             Rule.BATTERY_BELOW, Rule.BATTERY_ABOVE, Rule.CHARGER_ON,
             Rule.CHARGER_OFF, Rule.MISSED_CALL, Rule.TIME
     };
-    private static final String[] ACTION_LABELS = {"يتصل برقم", "يبعت رسالة", "يعمل صوت", "يهتز", "يشغّل مقطع"};
-    private static final String[] ACTIONS = {Rule.CALL, Rule.SMS, Rule.SOUND, Rule.VIBRATE, Rule.CLIP};
+    private static final String[] ACTION_LABELS = {"يتصل برقم", "يبعت رسالة", "يعمل صوت", "يهتز"};
+    private static final String[] ACTIONS = {Rule.CALL, Rule.SMS, Rule.SOUND, Rule.VIBRATE};
 
     private static final int PICK_CLIP = 4242;
+    private static final String PICK_TAG = "AutomatorPick";
+    private AlertDialog formDialog;        // kept so the form is still there when the picker comes back
+    private TextView clipHint;             // the form's own line when there is no picker to open
     private String pickedClipUri = "";
     private String pickedClipName = "";
     private Button clipBtnRef;
@@ -291,11 +295,15 @@ public class MainActivity extends Activity {
         trigger.setSelection(indexOf(TRIGGERS, r.trigger));
         box.addView(trigger);
 
-        box.addView(label("نسبة البطارية"));
-        final EditText pct = field(box, "", String.valueOf(r.pct), InputType.TYPE_CLASS_NUMBER);
+        final LinearLayout pctRow = column();
+        pctRow.addView(label("نسبة البطارية"));
+        final EditText pct = field(pctRow, "", String.valueOf(r.pct), InputType.TYPE_CLASS_NUMBER);
+        box.addView(pctRow);
 
-        box.addView(label("الرقم (للمكالمة الفايتة)"));
-        final EditText number = field(box, "", r.number, InputType.TYPE_CLASS_PHONE);
+        final LinearLayout numberRow = column();
+        numberRow.addView(label("الرقم (للمكالمة الفايتة)"));
+        final EditText number = field(numberRow, "سيبها فاضية لو تقصد أي مكالمة فايتة", r.number, InputType.TYPE_CLASS_PHONE);
+        box.addView(numberRow);
 
         final LinearLayout timeRow = column();
         final Button timeBtn = new Button(this);
@@ -325,9 +333,31 @@ public class MainActivity extends Activity {
         action.setSelection(indexOf(ACTIONS, r.action));
         box.addView(action);
 
-        box.addView(label("رقم يتصل بيه أو يبعتله"));
-        final EditText target = field(box, "", r.target, InputType.TYPE_CLASS_PHONE);
+        // «يعمل صوت» has two ways: the sound inside the app, or a file from his phone
+        final LinearLayout soundRow = column();
+        final android.widget.RadioGroup soundGroup = new android.widget.RadioGroup(this);
+        soundGroup.setOrientation(LinearLayout.VERTICAL);
+        final android.widget.RadioButton builtinSound = new android.widget.RadioButton(this);
+        builtinSound.setId(3001);
+        builtinSound.setText("الصوت اللي في التطبيق");
+        builtinSound.setTextSize(15);
+        final android.widget.RadioButton myClip = new android.widget.RadioButton(this);
+        myClip.setId(3002);
+        myClip.setText("مقطع من تليفوني");
+        myClip.setTextSize(15);
+        soundGroup.addView(builtinSound);
+        soundGroup.addView(myClip);
+        boolean hasClipNow = r.clipUri != null && !r.clipUri.isEmpty();
+        soundGroup.check(hasClipNow ? 3002 : 3001);
+        soundRow.addView(label("أنهي صوت؟"));
+        soundRow.addView(soundGroup);
+        box.addView(soundRow);
+
+        final LinearLayout targetRow = column();
+        targetRow.addView(label("رقم يتصل بيه أو يبعتله"));
+        final EditText target = field(targetRow, "", r.target, InputType.TYPE_CLASS_PHONE);
         target.setTag("rule-target");
+        box.addView(targetRow);
 
         // SIM choice: only when the phone really has more than one, and only for call or sms
         final java.util.List<Sims.Info> sims = Sims.active(this);
@@ -356,11 +386,18 @@ public class MainActivity extends Activity {
             }
             simGroup.check(checkedId);
             simBox.addView(simGroup);
-            box.addView(simBox);
+        } else if (!granted(Manifest.permission.READ_PHONE_STATE)) {
+            // no permission to look: say why there is no SIM choice instead of hiding it silently
+            simBox.addView(label("الشريحة"));
+            simBox.addView(text("لو عندك شريحتين، ادّي إذن «اختيار الشريحة» من الشاشة الرئيسية عشان تختار الشريحة لكل قاعدة.",
+                    12, MUTED, Typeface.NORMAL));
         }
+        box.addView(simBox);
 
-        box.addView(label("نص الرسالة"));
-        final EditText msg = field(box, "", r.text, InputType.TYPE_CLASS_TEXT);
+        final LinearLayout msgRow = column();
+        msgRow.addView(label("نص الرسالة"));
+        final EditText msg = field(msgRow, "", r.text, InputType.TYPE_CLASS_TEXT);
+        box.addView(msgRow);
 
         // his own sound file: the system picker, and the app keeps read access across reboots
         final LinearLayout clipRow = column();
@@ -370,32 +407,28 @@ public class MainActivity extends Activity {
         clipBtn.setAllCaps(false);
         clipBtn.setText(pickedClipName.isEmpty() ? "اختار مقطع من التليفون" : "المقطع: " + pickedClipName);
         clipBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                pick.addCategory(Intent.CATEGORY_OPENABLE);
-                pick.setType("audio/*");
-                pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-                try {
-                    startActivityForResult(pick, PICK_CLIP);
-                } catch (Throwable t) {
-                    Toast.makeText(MainActivity.this, "مفيش تطبيق بيفتح الملفات", Toast.LENGTH_LONG).show();
-                }
-            }
+            @Override public void onClick(View v) { pickClip(); }
         });
         clipRow.addView(clipBtn);
+        clipHint = text("", 12, 0xFFB3261E, Typeface.NORMAL);
+        clipHint.setVisibility(View.GONE);
+        clipHint.setPadding(0, dp(4), 0, 0);
+        clipRow.addView(clipHint);
         box.addView(clipRow);
 
         final Runnable sync = new Runnable() {
             @Override public void run() {
                 String t = TRIGGERS[trigger.getSelectedItemPosition()];
-                pct.setVisibility(Rule.BATTERY_BELOW.equals(t) || Rule.BATTERY_ABOVE.equals(t) ? View.VISIBLE : View.GONE);
-                number.setVisibility(Rule.MISSED_CALL.equals(t) ? View.VISIBLE : View.GONE);
+                pctRow.setVisibility(Rule.BATTERY_BELOW.equals(t) || Rule.BATTERY_ABOVE.equals(t) ? View.VISIBLE : View.GONE);
+                numberRow.setVisibility(Rule.MISSED_CALL.equals(t) ? View.VISIBLE : View.GONE);
                 timeRow.setVisibility(Rule.TIME.equals(t) ? View.VISIBLE : View.GONE);
                 String a = ACTIONS[action.getSelectedItemPosition()];
-                target.setVisibility(Rule.CALL.equals(a) || Rule.SMS.equals(a) ? View.VISIBLE : View.GONE);
-                msg.setVisibility(Rule.SMS.equals(a) ? View.VISIBLE : View.GONE);
+                targetRow.setVisibility(Rule.CALL.equals(a) || Rule.SMS.equals(a) ? View.VISIBLE : View.GONE);
+                msgRow.setVisibility(Rule.SMS.equals(a) ? View.VISIBLE : View.GONE);
                 simBox.setVisibility(Rule.CALL.equals(a) || Rule.SMS.equals(a) ? View.VISIBLE : View.GONE);
-                clipRow.setVisibility(Rule.CLIP.equals(a) ? View.VISIBLE : View.GONE);
+                soundRow.setVisibility(Rule.SOUND.equals(a) ? View.VISIBLE : View.GONE);
+                boolean wantsClip = Rule.SOUND.equals(a) && soundGroup.getCheckedRadioButtonId() == 3002;
+                clipRow.setVisibility(wantsClip ? View.VISIBLE : View.GONE);
             }
         };
         android.widget.AdapterView.OnItemSelectedListener sel = new android.widget.AdapterView.OnItemSelectedListener() {
@@ -404,12 +437,15 @@ public class MainActivity extends Activity {
         };
         trigger.setOnItemSelectedListener(sel);
         action.setOnItemSelectedListener(sel);
+        soundGroup.setOnCheckedChangeListener(new android.widget.RadioGroup.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.RadioGroup g, int checkedId) { sync.run(); }
+        });
         sync.run();
 
         ScrollView sc = new ScrollView(this);
         sc.addView(box);
 
-        new AlertDialog.Builder(this)
+        formDialog = new AlertDialog.Builder(this)
                 .setTitle(existing == null ? "قاعدة جديدة" : "تعديل القاعدة")
                 .setView(sc)
                 .setPositiveButton("احفظ", new android.content.DialogInterface.OnClickListener() {
@@ -419,11 +455,21 @@ public class MainActivity extends Activity {
                         String pctText = pct.getText().toString().trim();
                         int value = 10;
                         try { value = Integer.parseInt(RuleEngine.digits(pctText)); } catch (Throwable ignored) { }
-                        if ((Rule.BATTERY_BELOW.equals(t) || Rule.BATTERY_ABOVE.equals(t)) && (value < 1 || value > 100)) {
+                        if (Rule.BATTERY_ABOVE.equals(t) && value >= 100) {
+                            // "back above 100%" can never happen: offer the condition he probably meant
+                            offerBatteryBelow(trigger, value);
+                            return;
+                        }
+                        if (Rule.BATTERY_BELOW.equals(t) && value < 1) {
+                            Toast.makeText(MainActivity.this, "النسبة لازم تكون أكبر من صفر", Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        if ((Rule.BATTERY_BELOW.equals(t) || Rule.BATTERY_ABOVE.equals(t)) && value > 100) {
                             Toast.makeText(MainActivity.this, "اكتب نسبة من 1 لـ 100", Toast.LENGTH_LONG).show();
                             return;
                         }
-                        if (Rule.CLIP.equals(a) && !Clip.hasClip(pickedClipUri.isEmpty() ? null : ruleWithClip(pickedClipUri))) {
+                        boolean wantsClip = Rule.SOUND.equals(a) && soundGroup.getCheckedRadioButtonId() == 3002;
+                        if (wantsClip && !Clip.hasClip(pickedClipUri.isEmpty() ? null : ruleWithClip(pickedClipUri))) {
                             Toast.makeText(MainActivity.this, "اختار مقطع الأول", Toast.LENGTH_LONG).show();
                             return;
                         }
@@ -440,8 +486,8 @@ public class MainActivity extends Activity {
                         r.action = a;
                         r.target = target.getText().toString().trim();
                         r.text = msg.getText().toString();
-                        r.clipUri = pickedClipUri;
-                        r.clipName = pickedClipName;
+                        r.clipUri = wantsClip ? pickedClipUri : "";
+                        r.clipName = wantsClip ? pickedClipName : "";
                         if (RuleEngine.showSimChoice(simCount) && (Rule.CALL.equals(a) || Rule.SMS.equals(a))) {
                             int picked = simGroup.getCheckedRadioButtonId() - 2000;
                             if (picked < 0 || picked >= simCount) picked = 0;
@@ -465,6 +511,70 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    /**
+     * Opens the file picker from the activity. Tries the document picker first because it is the one that
+     * gives access that survives a reboot, then the plain content picker, then a chooser. If this phone has
+     * no picker at all, the form says so instead of the tap doing nothing.
+     */
+    private void pickClip() {
+        Intent open = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        open.addCategory(Intent.CATEGORY_OPENABLE);
+        open.setType("audio/*");
+        open.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        Intent get = new Intent(Intent.ACTION_GET_CONTENT);
+        get.addCategory(Intent.CATEGORY_OPENABLE);
+        get.setType("audio/*");
+        Intent chooser = Intent.createChooser(get, "اختار مقطع");
+        Intent[] routes = new Intent[]{open, get, chooser};
+        String[] names = new String[]{"OPEN_DOCUMENT", "GET_CONTENT", "chooser"};
+        for (int i = 0; i < routes.length; i++) {
+            try {
+                if (routes[i].resolveActivity(getPackageManager()) == null) {
+                    Log.i(PICK_TAG, names[i] + ": nothing on this phone answers it");
+                    continue;
+                }
+                Log.i(PICK_TAG, "opening the picker with " + names[i]);
+                startActivityForResult(routes[i], PICK_CLIP);
+                return;
+            } catch (Throwable t) {
+                Log.w(PICK_TAG, names[i] + " did not open: " + t);
+            }
+        }
+        Log.w(PICK_TAG, "no file picker on this phone");
+        showClipHint("مفيش تطبيق على التليفون بيفتح الملفات. نزّل مدير ملفات من المتجر وجرب تاني.");
+    }
+
+    private void showClipHint(String message) {
+        if (clipHint != null) {
+            clipHint.setText(message);
+            clipHint.setVisibility(View.VISIBLE);
+        }
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+    }
+
+    /** The picker took over the screen: make sure the form is still there when it returns. */
+    private void restoreForm() {
+        try {
+            if (formDialog != null && !formDialog.isShowing()) formDialog.show();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** «البطارية ترجع فوق ١٠٠٪» can never happen. Say why, and offer the condition that does happen. */
+    private void offerBatteryBelow(final Spinner trigger, final int value) {
+        new AlertDialog.Builder(this)
+                .setTitle("القاعدة دي مش هتشتغل")
+                .setMessage("البطارية ما بترجعش فوق ١٠٠٪. اللي بيحصل إنها تقل. أحولها لـ«البطارية توصل نسبة» " + value + "٪؟")
+                .setPositiveButton("حوّلها", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        trigger.setSelection(indexOf(TRIGGERS, Rule.BATTERY_BELOW));
+                        Toast.makeText(MainActivity.this, "بقت «البطارية توصل نسبة». دوس «احفظ»", Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton("خلاص", null)
+                .show();
+    }
+
     /** Small helper so the save check can ask the same question the player asks. */
     private Rule ruleWithClip(String uri) {
         Rule r = new Rule();
@@ -474,18 +584,28 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != PICK_CLIP || resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        if (requestCode != PICK_CLIP) return;
+        Log.i(PICK_TAG, "the picker came back, result " + resultCode + ", data " + (data == null ? "none" : "yes"));
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+            restoreForm();
+            return;
+        }
         Uri uri = data.getData();
         try {
             // this is what keeps the file readable tomorrow, and after a reboot
             getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        } catch (Throwable ignored) {
+            Log.i(PICK_TAG, "kept read access to " + uri);
+        } catch (Throwable t) {
+            Log.w(PICK_TAG, "could not keep access to " + uri + ": " + t);
         }
         pickedClipUri = uri.toString();
         pickedClipName = nameOf(uri);
+        Log.i(PICK_TAG, "clip chosen: " + pickedClipName);
         if (clipBtnRef != null) {
             clipBtnRef.setText(pickedClipName.isEmpty() ? "المقطع متختار" : "المقطع: " + pickedClipName);
         }
+        if (clipHint != null) clipHint.setVisibility(View.GONE);
+        restoreForm();
     }
 
     private String nameOf(Uri uri) {
@@ -644,10 +764,15 @@ public class MainActivity extends Activity {
         };
         for (Intent i : tries) {
             try {
-                if (i.resolveActivity(getPackageManager()) == null) continue;
+                if (i.resolveActivity(getPackageManager()) == null) {
+                    Log.i(PICK_TAG, "no answer for " + i);
+                    continue;
+                }
+                Log.i(PICK_TAG, "opening settings with " + i);
                 startActivity(i);
                 return;
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                Log.w(PICK_TAG, i + " did not open: " + t);
             }
         }
         Toast.makeText(this, "مفيش شاشة إعدادات أقدر أفتحها", Toast.LENGTH_LONG).show();

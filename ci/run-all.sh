@@ -7,6 +7,8 @@ RC=$?
 echo "instrumented tests exit code: $RC"
 python3 ci/capture.py
 echo "capture finished"
+python3 ci/forms.py
+echo "form pictures finished"
 bash ci/alarm-check.sh
 echo "alarm check finished"
 exit $RC

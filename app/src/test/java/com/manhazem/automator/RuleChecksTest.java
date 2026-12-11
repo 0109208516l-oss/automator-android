@@ -20,4 +20,9 @@ public class RuleChecksTest {
     public void clipDecisions() {
         assertEquals("clip checks failed", 0, ClipTest.run());
     }
+
+    @Test
+    public void mergedSoundAction() {
+        assertEquals("merged sound checks failed", 0, MergeTest.run());
+    }
 }
