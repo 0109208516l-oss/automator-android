@@ -65,8 +65,12 @@ def install_case(trigger, pct):
     shell('run-as %s mkdir -p shared_prefs' % PKG)
     shell('run-as %s cp /data/local/tmp/case-rules.xml shared_prefs/rules_v1.xml' % PKG)
     shell('am start -n %s/.MainActivity' % PKG)
-    time.sleep(5)
-    state = shell('dumpsys activity services %s | grep -E "WatchService|isForeground" | head -3' % PKG)
+    state = ''
+    for _ in range(12):                 # the service can take a few seconds to come up as foreground
+        time.sleep(2)
+        state = shell('dumpsys activity services %s | grep -E "WatchService|isForeground" | head -3' % PKG)
+        if 'isForeground=true' in state:
+            break
     if 'isForeground=true' not in state:
         out('WATCHER NOT RUNNING for %s %d: %s' % (trigger, pct, state.strip()))
         FAILS.append('watcher did not start for %s %d' % (trigger, pct))
