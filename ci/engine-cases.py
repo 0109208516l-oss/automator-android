@@ -86,9 +86,13 @@ def runs():
 
 
 def set_level(level):
+    shell('logcat -c')
     shell('dumpsys battery unplug')
     shell('dumpsys battery set level %d' % level)
     time.sleep(4)
+    seen = shell('dumpsys battery | grep -E "level|scale"').strip().replace('\n', ' ')
+    heard = shell('logcat -d -s AutomatorBatt | tail -6').strip()
+    return seen, heard
 
 
 def case(name, trigger, pct, levels, expected):
@@ -99,7 +103,7 @@ def case(name, trigger, pct, levels, expected):
     got = []
     for level in levels:
         before = len(runs())
-        set_level(level)
+        seen, heard = set_level(level)
         after = len(runs())
         fired = after > before
         got.append('y' if fired else 'n')
@@ -108,6 +112,9 @@ def case(name, trigger, pct, levels, expected):
         if fired and latest:
             line += '   app says: ' + latest[0]
         out(line)
+        out('      platform says: ' + seen)
+        for l in heard.splitlines():
+            out('      app log: ' + l)
     actual = ''.join(got)
     verdict = 'OK' if actual == expected else 'MISMATCH'
     out('   expected %s, app did %s  -> %s' % (expected, actual, verdict))

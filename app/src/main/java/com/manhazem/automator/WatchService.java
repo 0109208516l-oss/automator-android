@@ -39,6 +39,7 @@ public class WatchService extends Service {
     public static final String EXTRA_RULE_ID = "ruleId";
 
     public static final String CHANNEL_ID = "watch";
+    static final String BATT_TAG = "AutomatorBatt";
     private static final int NOTIF_ID = 41;
 
     private RuleStore store;
@@ -71,6 +72,7 @@ public class WatchService extends Service {
         battery = pct;
         charging = plugged;
         chargingKnown = true;
+        android.util.Log.i(BATT_TAG, "saw level " + pct + "% plugged=" + plugged + " fromBroadcast=" + fromBroadcast);
         boolean first = lastLevel == -99 && lastPlugged == null;
         boolean changed = pct != lastLevel || lastPlugged == null || plugged != lastPlugged;
         lastLevel = pct;
@@ -259,6 +261,10 @@ public class WatchService extends Service {
                 List<Rule> wanted = new ArrayList<>();
                 for (Rule r : all) if (filter.keep(r)) wanted.add(r);
                 if (wanted.isEmpty()) return;
+                for (Rule r : wanted) {
+                    android.util.Log.i(BATT_TAG, "checking rule " + r.trigger + " " + r.pct + "% at " + battery
+                            + "% armed=" + r.armed + " primed=" + r.primed);
+                }
                 RuleEngine.runAll(wanted, snapshot(), executor(), System.currentTimeMillis());
                 store.save(all);
             }
