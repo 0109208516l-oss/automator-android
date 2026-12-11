@@ -37,17 +37,17 @@ for f in app/build/outputs/androidTest-results/connected/*.xml; do
   sed -n '/<system-out>/,/<\/system-out>/p' "$f" | head -120 || true
 done
 
-echo "== does a saved rule survive the app process being killed =="
+echo "== the app still opens after a process kill (rule persistence itself is A3RuleCreatePersistTest) =="
 adb shell am force-stop com.manhazem.automator
 adb shell am start -n com.manhazem.automator/.MainActivity
 sleep 5
 adb exec-out screencap -p > artifacts/03-after-relaunch.png || true
 adb shell uiautomator dump /sdcard/window.xml > /dev/null 2>&1 || true
 adb shell cat /sdcard/window.xml > artifacts/window-after-relaunch.xml || true
-if grep -q '01001234567' artifacts/window-after-relaunch.xml; then
-  echo "RULE SURVIVED THE PROCESS KILL: the saved rule is on the screen after relaunch"
+if grep -q 'إضافة قاعدة' artifacts/window-after-relaunch.xml; then
+  echo "THE APP OPENS AFTER A KILL: the add button is on the screen"
 else
-  echo "RULE NOT FOUND AFTER RELAUNCH"
+  echo "THE APP DID NOT COME BACK AFTER A KILL"
 fi
 
 exit $TEST_RC

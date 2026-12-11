@@ -31,7 +31,9 @@ public class A1MainScreenTest {
             onView(withText(Matchers.startsWith("إرسال رسائل"))).perform(scrollTo()).check(matches(isDisplayed()));
             onView(withText(Matchers.startsWith("معرفة المكالمات الفايتة"))).perform(scrollTo()).check(matches(isDisplayed()));
             onView(withText(Matchers.startsWith("اختيار الشريحة"))).perform(scrollTo()).check(matches(isDisplayed()));
-            onView(withText(Matchers.startsWith("تشغيل دائم في الخلفية"))).perform(scrollTo()).check(matches(isDisplayed()));
+            onView(withText(Matchers.startsWith("خلي النظام ما يقفلش التطبيق"))).perform(scrollTo()).check(matches(isDisplayed()));
+            // the percentage he asked to see at the top of the screen
+            onView(withText(Matchers.startsWith("البطارية"))).check(matches(isDisplayed()));
             if (android.os.Build.VERSION.SDK_INT >= 33) {
                 onView(withText(Matchers.startsWith("الإشعارات"))).perform(scrollTo()).check(matches(isDisplayed()));
             }
