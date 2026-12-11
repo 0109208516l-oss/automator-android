@@ -1,0 +1,5 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <boolean name="watch_on" value="true" />
+    <string name="rules">[{"id": "bench-time", "enabled": true, "trigger": "time", "pct": 10, "number": "", "minuteOfDay": 1439, "daily": true, "action": "vibrate", "target": "", "text": "", "title": "bench", "subId": -1, "simName": "", "simCarrier": "", "clipUri": "", "clipName": "", "armed": true, "lastBattery": -1, "lastCharging": false, "seenCharging": false, "lastCallId": "", "firedDay": "", "lastFiredAt": 0, "retryAt": 0, "lastError": ""}]</string>
+</map>
