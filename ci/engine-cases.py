@@ -91,9 +91,12 @@ def runs():
     m = re.search(r'<string name="runs">(.*?)</string>', xml, re.S)
     if not m:
         return []
+    raw = (m.group(1).replace('&quot;', '"').replace('&amp;', '&')
+           .replace('&lt;', '<').replace('&gt;', '>'))
     try:
-        return json.loads(m.group(1))
+        return json.loads(raw)
     except Exception:
+        out('could not parse the history: ' + raw[:200])
         return []
 
 
@@ -155,8 +158,8 @@ def main():
     out('battery before the cases: ' + ' '.join(
         l.strip() for l in shell('dumpsys battery').splitlines() if 'level' in l or 'scale' in l))
 
-    case('A below, established rule', 'battery_below', 20, [50, 21, 20, 19, 19, 25, 20], 'nnnynny')
-    case('B above, established rule', 'battery_above', 80, [50, 79, 80, 81, 81, 70, 80], 'nnnynny')
+    case('A below, established rule', 'battery_below', 20, [50, 21, 20, 19, 19, 25, 20], 'nnynnny')
+    case('B above, established rule', 'battery_above', 80, [50, 79, 80, 81, 81, 70, 80], 'nnynnny')
     case('C his rule: above 100 while the phone is low', 'battery_above', 100, [38, 38, 50, 99, 100], 'nnnny')
     case('D first reading already under the line', 'battery_below', 50, [10, 10, 60, 10], 'nnny')
 
