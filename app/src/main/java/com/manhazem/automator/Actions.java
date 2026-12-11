@@ -147,9 +147,16 @@ public class Actions {
         if (!Clip.hasClip(rule)) return "مفيش مقطع متختار";
         stopClip();
 
+        // the app's own copy first: it cannot go missing because he moved, renamed or deleted the original
+        Uri source = null;
+        if (rule.clipPath != null && !rule.clipPath.isEmpty() && new java.io.File(rule.clipPath).isFile()) {
+            source = Uri.fromFile(new java.io.File(rule.clipPath));
+        } else if (rule.clipUri != null && !rule.clipUri.isEmpty()) {
+            source = Uri.parse(rule.clipUri);
+        }
         AssetFileDescriptor afd;
         try {
-            afd = ctx.getContentResolver().openAssetFileDescriptor(Uri.parse(rule.clipUri), "r");
+            afd = source == null ? null : ctx.getContentResolver().openAssetFileDescriptor(source, "r");
         } catch (Throwable t) {
             afd = null;                       // deleted, moved, or the permission was taken away
         }

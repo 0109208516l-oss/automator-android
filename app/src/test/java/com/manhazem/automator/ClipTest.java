@@ -99,6 +99,23 @@ public class ClipTest {
                 "يعمل صوت عالي".equals(Rule.describeAction(new Rule() {{ action = Rule.SOUND; }})),
                 Rule.describeAction(new Rule() {{ action = Rule.SOUND; }}));
 
+        // the app keeps its own copy now: a rule with a copy still counts, and the copy survives a reload
+        Rule stored = new Rule();
+        stored.action = Rule.SOUND;
+        stored.clipPath = "/data/user/0/com.manhazem.automator/files/clips/1-ring.mp3";
+        stored.clipName = "ring.mp3";
+        check("a rule with the app's own copy counts as having a clip", Clip.hasClip(stored), "no clip");
+        try {
+            Rule reloaded = Rule.fromJson(org.json.JSONObject.class.cast(stored.toJson()));
+            check("the copy's path survives being saved and read again",
+                    reloaded != null && stored.clipPath.equals(reloaded.clipPath),
+                    reloaded == null ? "null" : reloaded.clipPath);
+            check("and the card still names the file", Rule.describeAction(reloaded).contains("ring.mp3"),
+                    Rule.describeAction(reloaded));
+        } catch (Exception e) {
+            check("the copy's path survives being saved and read again", false, e.toString());
+        }
+
         System.out.println();
         System.out.println("passed " + passed + ", failed " + failed);
         return failed;

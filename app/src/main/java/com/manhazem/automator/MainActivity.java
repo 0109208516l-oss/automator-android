@@ -58,6 +58,8 @@ public class MainActivity extends Activity {
     private TextView clipHint;             // the form's own line when there is no picker to open
     private String pickedClipUri = "";
     private String pickedClipName = "";
+    private String pickedClipPath = "";
+    private String pickingForRule = "";     // set when he is fixing an existing rule from its card
     private Button clipBtnRef;
 
     private RuleStore store;
@@ -234,6 +236,18 @@ public class MainActivity extends Activity {
             row.addView(text(r.title, 15, INK, Typeface.BOLD));
         }
         row.addView(text(r.describe(), 15, INK, Typeface.NORMAL));
+        if (Rule.SOUND.equals(r.action) && (r.clipUri != null && !r.clipUri.isEmpty() || r.clipPath != null && !r.clipPath.isEmpty())
+                && !ClipStore.exists(r.clipPath) && !Clip.hasClip(r)) {
+            row.addView(text("المقطع مش موجود. اختار مقطع تاني وهيتحفظ جوه التطبيق.", 12, 0xFFB3261E, Typeface.NORMAL));
+            Button fix = compactButton("اختار مقطع تاني");
+            fix.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    pickingForRule = r.id;
+                    pickClip();
+                }
+            });
+            row.addView(fix);
+        }
         if (Rule.BATTERY_ABOVE.equals(r.trigger) && r.pct >= 100) {
             row.addView(text("القاعدة دي مش هتشتغل: البطارية ما بترجعش فوق ١٠٠٪.", 12, 0xFFB3261E, Typeface.NORMAL));
         }
@@ -308,6 +322,8 @@ public class MainActivity extends Activity {
         final Rule r = existing == null ? new Rule() : existing;
         pickedClipUri = r.clipUri == null ? "" : r.clipUri;
         pickedClipName = r.clipName == null ? "" : r.clipName;
+        pickedClipPath = r.clipPath == null ? "" : r.clipPath;
+        pickingForRule = "";
 
         LinearLayout box = column();
         box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -431,7 +447,8 @@ public class MainActivity extends Activity {
         final Button clipBtn = new Button(this);
         clipBtnRef = clipBtn;
         clipBtn.setAllCaps(false);
-        clipBtn.setText(pickedClipName.isEmpty() ? "اختار مقطع من التليفون" : "المقطع: " + pickedClipName);
+        clipBtn.setText(pickedClipName.isEmpty() ? "اختار مقطع من التليفون"
+                : (ClipStore.exists(pickedClipPath) ? "المقطع: " + pickedClipName : "اختار مقطع من التليفون"));
         clipBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { pickClip(); }
         });
@@ -516,8 +533,11 @@ public class MainActivity extends Activity {
                         r.action = a;
                         r.target = target.getText().toString().trim();
                         r.text = msg.getText().toString();
+                        String oldPath = r.clipPath == null ? "" : r.clipPath;
                         r.clipUri = wantsClip ? pickedClipUri : "";
                         r.clipName = wantsClip ? pickedClipName : "";
+                        r.clipPath = wantsClip ? pickedClipPath : "";
+                        if (!oldPath.isEmpty() && !oldPath.equals(r.clipPath)) ClipStore.delete(oldPath);
                         if (RuleEngine.showSimChoice(simCount) && (Rule.CALL.equals(a) || Rule.SMS.equals(a))) {
                             int picked = simGroup.getCheckedRadioButtonId() - 2000;
                             if (picked < 0 || picked >= simCount) picked = 0;
@@ -648,13 +668,44 @@ public class MainActivity extends Activity {
         } catch (Throwable t) {
             Log.w(PICK_TAG, "could not keep access to " + uri + ": " + t);
         }
+        final String name = nameOf(uri);
+        Log.i(PICK_TAG, "clip chosen: " + name + " (" + uri + "), copying it into the app");
+        String copy;
+        try {
+            copy = ClipStore.copyIn(this, uri, name);
+        } catch (Exception e) {
+            String why = e.getMessage() == null ? "مقدرتش أحفظ المقطع في التطبيق" : e.getMessage();
+            Log.w(PICK_TAG, "could not copy the clip in: " + why);
+            showClipHint(why);
+            restoreForm();
+            return;
+        }
+        if (!pickingForRule.isEmpty()) {
+            Rule target = store.get(pickingForRule);
+            pickingForRule = "";
+            if (target != null) {
+                ClipStore.delete(target.clipPath);
+                target.clipUri = uri.toString();
+                target.clipName = name;
+                target.clipPath = copy;
+                target.armed = true;
+                target.primed = false;
+                store.put(target);
+                refresh();
+                tellService();
+                Toast.makeText(this, "المقطع اتحفظ جوه التطبيق", Toast.LENGTH_LONG).show();
+            }
+            restoreForm();
+            return;
+        }
         pickedClipUri = uri.toString();
-        pickedClipName = nameOf(uri);
-        Log.i(PICK_TAG, "clip chosen: " + pickedClipName);
+        pickedClipName = name;
+        pickedClipPath = copy;
         if (clipBtnRef != null) {
-            clipBtnRef.setText(pickedClipName.isEmpty() ? "المقطع متختار" : "المقطع: " + pickedClipName);
+            clipBtnRef.setText("المقطع: " + name);
         }
         if (clipHint != null) clipHint.setVisibility(View.GONE);
+        Toast.makeText(this, "المقطع اتحفظ جوه التطبيق", Toast.LENGTH_SHORT).show();
         restoreForm();
     }
 

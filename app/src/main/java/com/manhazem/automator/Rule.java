@@ -34,7 +34,8 @@ public class Rule {
     public int subId = -1;            // SIM to use for call/sms: -1 = the phone's own default
     public String simName = "";       // what we showed him for that SIM, e.g. «الشريحة ٢»
     public String simCarrier = "";    // carrier name, only for the small line under it
-    public String clipUri = "";       // the sound file he picked (content:// from the system picker)
+    public String clipUri = "";       // where the file came from when he picked it
+    public String clipPath = "";      // the app's own copy of it, which is what actually plays
     public String clipName = "";      // its name, so the card and the error can say which file
 
     // live state, saved with the rule so a reboot does not repeat an old firing
@@ -66,6 +67,7 @@ public class Rule {
         o.put("simName", simName);
         o.put("simCarrier", simCarrier);
         o.put("clipUri", clipUri);
+        o.put("clipPath", clipPath);
         o.put("clipName", clipName);
         o.put("armed", armed);
         o.put("primed", primed);
@@ -98,6 +100,7 @@ public class Rule {
         r.simName = o.optString("simName", "");
         r.simCarrier = o.optString("simCarrier", "");
         r.clipUri = o.optString("clipUri", "");
+        r.clipPath = o.optString("clipPath", "");
         r.clipName = o.optString("clipName", "");
         r.armed = o.optBoolean("armed", true);
         r.primed = o.optBoolean("primed", false);
@@ -139,7 +142,7 @@ public class Rule {
             case CALL: return "يتصل بـ " + r.target + simSuffix(r);
             case SMS: return "يبعت رسالة لـ " + r.target + simSuffix(r);
             case SOUND:
-                if (r.clipUri != null && !r.clipUri.isEmpty()) {
+                if ((r.clipUri != null && !r.clipUri.isEmpty()) || (r.clipPath != null && !r.clipPath.isEmpty())) {
                     return "يشغّل مقطع" + (r.clipName == null || r.clipName.isEmpty() ? "" : " («" + r.clipName + "»)");
                 }
                 return "يعمل صوت عالي";

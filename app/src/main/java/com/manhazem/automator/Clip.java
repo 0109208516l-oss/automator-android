@@ -11,7 +11,9 @@ public class Clip {
     public static final long MAX_MS = 60000L;
 
     public static boolean hasClip(Rule r) {
-        return r != null && r.clipUri != null && !r.clipUri.isEmpty();
+        if (r == null) return false;
+        if (r.clipPath != null && !r.clipPath.isEmpty()) return true;      // the app's own copy
+        return r.clipUri != null && !r.clipUri.isEmpty();                  // an old rule, before the copy existed
     }
 
     /** The picker hands back a content:// uri; older files come back as file://. */
