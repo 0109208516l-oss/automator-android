@@ -53,7 +53,7 @@ def prefs_xml(trigger, pct):
             '    <string name="rules">' + json.dumps([rule_json(trigger, pct)], ensure_ascii=False) + "</string>\n</map>\n")
 
 
-def install_case(trigger, pct):
+def install_case(trigger, pct, start_level=None):
     adb('uninstall', PKG)
     adb('install', '-r', '-t', APK)
     for perm in ['CALL_PHONE', 'SEND_SMS', 'READ_CALL_LOG', 'READ_PHONE_STATE', 'POST_NOTIFICATIONS']:
@@ -64,6 +64,10 @@ def install_case(trigger, pct):
     adb('push', '/tmp/case-rules.xml', '/data/local/tmp/case-rules.xml')
     shell('run-as %s mkdir -p shared_prefs' % PKG)
     shell('run-as %s cp /data/local/tmp/case-rules.xml shared_prefs/rules_v1.xml' % PKG)
+    if start_level is not None:
+        shell('dumpsys battery unplug')
+        shell('dumpsys battery set level %d' % start_level)
+        time.sleep(2)
     shell('am start -n %s/.MainActivity' % PKG)
     state = ''
     for _ in range(12):                 # the service can take a few seconds to come up as foreground
@@ -114,10 +118,10 @@ def set_level(level):
     return seen, heard
 
 
-def case(name, trigger, pct, levels, expected):
+def case(name, trigger, pct, levels, expected, start_level=None):
     out()
     out('== %s: %s %d, levels %s ==' % (name, trigger, pct, ' '.join(str(x) for x in levels)))
-    if not install_case(trigger, pct):
+    if not install_case(trigger, pct, start_level):
         return
     got = []
     for level in levels:
@@ -162,10 +166,10 @@ def main():
     out('battery before the cases: ' + ' '.join(
         l.strip() for l in shell('dumpsys battery').splitlines() if 'level' in l or 'scale' in l))
 
-    case('A below, established rule', 'battery_below', 20, [50, 21, 20, 19, 19, 25, 20], 'nnynnny')
-    case('B above, established rule', 'battery_above', 80, [50, 79, 80, 81, 81, 70, 80], 'nnynnny')
-    case('C his rule: above 100 while the phone is low', 'battery_above', 100, [38, 38, 50, 99, 100], 'nnnny')
-    case('D first reading already under the line', 'battery_below', 50, [10, 10, 60, 10], 'nnny')
+    case('A below, established rule', 'battery_below', 20, [50, 21, 20, 19, 19, 25, 20], 'nnynnny', start_level=50)
+    case('B above, established rule', 'battery_above', 80, [50, 79, 80, 81, 81, 70, 80], 'nnynnny', start_level=50)
+    case('C his rule: above 100 while the phone is low', 'battery_above', 100, [38, 38, 50, 99, 100], 'nnnny', start_level=38)
+    case('D first reading already under the line', 'battery_below', 50, [10, 10, 60, 10], 'nnny', start_level=10)
 
     out()
     if FAILS:
