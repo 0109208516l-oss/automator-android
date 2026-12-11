@@ -239,9 +239,10 @@ public class Actions {
         final Ringtone ringtone = RingtoneManager.getRingtone(ctx, uri);
         if (ringtone == null) return "مفيش نغمة على التليفون";
         ringtone.play();
+        Log.i(TAG, "built-in sound started on the alarm stream at full volume: " + uri);
         new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
             @Override public void run() {
-                try { ringtone.stop(); } catch (Throwable ignored) { }
+                try { ringtone.stop(); Log.i(TAG, "built-in sound stopped"); } catch (Throwable ignored) { }
             }
         }, 20000);
         return null;

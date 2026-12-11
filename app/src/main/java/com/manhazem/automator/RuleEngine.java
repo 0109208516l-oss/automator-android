@@ -75,6 +75,28 @@ public class RuleEngine {
         return name + " مش في التليفون";
     }
 
+    /**
+     * Hands a rule the reading it starts from. A rule must never act on the very first reading it sees, but
+     * that reading has to come from the state at the moment the rule starts existing, not from the next real
+     * event: otherwise the first thing the phone really does (the charger going in, for example) would be
+     * swallowed as if it were the starting point.
+     */
+    public static void prime(Rule r, Snapshot s) {
+        if (r == null || s == null) return;
+        if (Rule.BATTERY_BELOW.equals(r.trigger) || Rule.BATTERY_ABOVE.equals(r.trigger)) {
+            if (r.primed || s.battery < 0) return;
+            r.primed = true;
+            boolean met = Rule.BATTERY_BELOW.equals(r.trigger) ? s.battery <= r.pct : s.battery >= r.pct;
+            r.armed = !met;
+            return;
+        }
+        if (Rule.CHARGER_ON.equals(r.trigger) || Rule.CHARGER_OFF.equals(r.trigger)) {
+            if (!s.chargingKnown) return;
+            r.seenCharging = true;
+            r.lastCharging = s.charging;
+        }
+    }
+
     /** True when the rule should run its action now. Updates the rule's state either way. */
     public static boolean decide(Rule r, Snapshot s) {
         if (r == null || !r.enabled) return false;

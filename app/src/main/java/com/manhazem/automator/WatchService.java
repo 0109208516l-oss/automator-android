@@ -77,7 +77,10 @@ public class WatchService extends Service {
         boolean changed = pct != lastLevel || lastPlugged == null || plugged != lastPlugged;
         lastLevel = pct;
         lastPlugged = plugged;
-        if (first) return;                       // the sticky broadcast only tells us where we start
+        if (first) {                              // the sticky broadcast tells us where we start
+            primeRules();
+            return;
+        }
         if (fromBroadcast && !changed) return;
         evaluate(new RuleFilter() {
             @Override public boolean keep(Rule r) {
@@ -146,6 +149,7 @@ public class WatchService extends Service {
 
     /** Registers exactly the listeners the current rules need, and nothing else. */
     private void refreshWiring() {
+        primeRules();
         if (needsCalls()) startWatchingCalls();
         else stopWatchingCalls();
         scheduleTimeRules();
@@ -178,6 +182,20 @@ public class WatchService extends Service {
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
         return PendingIntent.getBroadcast(this, 7001, i, flags);
+    }
+
+    /**
+     * Gives every rule the reading it starts from, so the next real event (the charger going in, the level
+     * dropping) counts as a change and not as the starting point.
+     */
+    private void primeRules() {
+        try {
+            List<Rule> all = store.load();
+            RuleEngine.Snapshot s = snapshot();
+            for (Rule r : all) RuleEngine.prime(r, s);
+            store.save(all);
+        } catch (Throwable ignored) {
+        }
     }
 
     private boolean needsCalls() {

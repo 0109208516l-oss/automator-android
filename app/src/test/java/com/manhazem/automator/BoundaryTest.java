@@ -33,6 +33,10 @@ public class BoundaryTest {
         return RuleEngine.decide(r, s);
     }
 
+    static RuleEngine.Snapshot plugged(boolean charging) {
+        return new RuleEngine.Snapshot().at(1000L, "2026-12-11", 9 * 60).battery(50, charging);
+    }
+
     /** Runs a list of levels and returns which of them fired, as a string like "n n y n". */
     static String fires(Rule r, int[] levels) {
         StringBuilder b = new StringBuilder();
@@ -95,6 +99,33 @@ public class BoundaryTest {
         check("above: full cycle 79 80 81 79 80 81",
                 fires(cycle, new int[]{79, 80, 81, 79, 80, 81}).equals("n y n n y n"),
                 fires(cycle, new int[]{79, 80, 81, 79, 80, 81}));
+
+        // ---- the reading a rule starts from: it must be the state now, not the next real event ----
+        Rule chargerOn = rule(Rule.CHARGER_ON, 0);
+        RuleEngine.prime(chargerOn, plugged(false));
+        check("charger: the plugging that happens after the rule is made still fires",
+                RuleEngine.decide(chargerOn, plugged(true)), "swallowed the plug");
+
+        Rule chargerOff = rule(Rule.CHARGER_OFF, 0);
+        RuleEngine.prime(chargerOff, plugged(true));
+        check("charger: unplugging after the rule is made fires",
+                RuleEngine.decide(chargerOff, plugged(false)), "swallowed the unplug");
+
+        Rule chargerIdle = rule(Rule.CHARGER_ON, 0);
+        RuleEngine.prime(chargerIdle, plugged(false));
+        check("charger: nothing fires while nothing changes", !RuleEngine.decide(chargerIdle, plugged(false)), "fired");
+
+        Rule madeWhileLow = rule(Rule.BATTERY_BELOW, 20);
+        RuleEngine.prime(madeWhileLow, new RuleEngine.Snapshot().at(1L, "2026-12-11", 600).battery(10, false));
+        check("below: a rule made while already low does not fire straight away", !at(madeWhileLow, 10), "fired");
+        check("below: and it is still quiet while it stays low", !at(madeWhileLow, 10), "fired");
+        check("below: it fires when it comes back down after rising", fires(madeWhileLow, new int[]{30, 10}).equals("n y"),
+                fires(madeWhileLow, new int[]{30, 10}));
+
+        Rule madeWhileHigh = rule(Rule.BATTERY_BELOW, 20);
+        RuleEngine.prime(madeWhileHigh, new RuleEngine.Snapshot().at(1L, "2026-12-11", 600).battery(50, false));
+        check("below: a rule made while high fires on the real crossing, not swallowed as the first reading",
+                at(madeWhileHigh, 20), "did not fire");
 
         System.out.println();
         System.out.println("passed " + passed + ", failed " + failed);
