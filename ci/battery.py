@@ -98,7 +98,7 @@ BENCH_RULE = {
 }
 RULES_XML = (
     "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
-    '    <boolean name="watch_on" value="true" />\n'
+    '    <boolean name="watch_on" value="false" />\n'
     '    <string name="rules">' + json.dumps([BENCH_RULE], ensure_ascii=False) + "</string>\n</map>\n"
 )
 
@@ -125,17 +125,28 @@ def prepare(apk):
         shell('pm grant %s android.permission.%s' % (PKG, perm))
     shell('am force-stop %s' % PKG)
     write_rule_state()
-    print('opening the app starts the watcher (the service is not exported, so adb cannot start it):')
+    # monitoring is turned on with the app's own button, the way he does it, so both builds are started
+    # the same way (the service is not exported, so adb cannot start it directly)
     shell('am start -n %s/.MainActivity' % PKG)
-    time.sleep(6)
-    print('is the service running:')
-    print(shell('dumpsys activity services %s | grep -E "ServiceRecord|isForeground|app=" | head -5' % PKG))
+    time.sleep(4)
+    running = False
+    for attempt in range(3):
+        tap_text('المراقبة', label='turn monitoring on (attempt %d)' % (attempt + 1))
+        time.sleep(4)
+        state = shell('dumpsys activity services %s | grep -E "WatchService|isForeground" | head -4' % PKG)
+        if 'WatchService' in state and 'isForeground=true' in state:
+            running = True
+            break
+    print('watcher running:', running)
+    print(state)
     print(save('battery-%s-after-setup.txt' % TAG, '\n'.join(
         [n['text'] + ' | ' + n['desc'] for n in nodes()])))
     with open(os.path.join(ART, 'battery-%s-setup.png' % TAG), 'wb') as f:
         subprocess.run(['adb', 'exec-out', 'screencap', '-p'], stdout=f, timeout=120)
     shell('input keyevent 3')          # home: the app keeps running in the background
     time.sleep(2)
+    if not running:
+        print('WARNING: the watcher did not come up, this build cannot be compared')
 
 
 def measure(tag, apk):
