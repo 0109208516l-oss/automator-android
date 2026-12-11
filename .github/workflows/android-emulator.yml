@@ -45,7 +45,7 @@ jobs:
           profile: pixel_5
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -prop persist.radio.multisim.config=dsds
-          script: bash ci/emulator-check.sh; RC=$?; echo "tests exit code: $RC"; python3 ci/capture.py; exit $RC
+          script: bash ci/run-all.sh
 
       - name: Upload the evidence
         if: always()

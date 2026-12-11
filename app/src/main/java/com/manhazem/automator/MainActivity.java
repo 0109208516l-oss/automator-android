@@ -132,6 +132,17 @@ public class MainActivity extends Activity {
         return scroll;
     }
 
+    /** The service only needs its clock tick when a time rule exists, so it is told when rules change. */
+    private void tellService() {
+        if (!store.watchOn()) return;
+        try {
+            Intent i = new Intent(this, WatchService.class);
+            i.setAction(WatchService.ACTION_RULES_CHANGED);
+            startService(i);
+        } catch (Throwable ignored) {
+        }
+    }
+
     private void refresh() {
         boolean on = store.watchOn();
         watchBtn.setText(on ? "المراقبة: شغالة" : "المراقبة: واقفة");
@@ -153,6 +164,10 @@ public class MainActivity extends Activity {
             row.addView(text(r.title, 15, INK, Typeface.BOLD));
         }
         row.addView(text(r.describe(), 15, INK, Typeface.NORMAL));
+        if (r.lastFiredAt > 0) {
+            java.text.DateFormat f = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT);
+            row.addView(text("اشتغلت " + f.format(new java.util.Date(r.lastFiredAt)), 12, 0xFF1B6E4A, Typeface.NORMAL));
+        }
         if (r.lastError != null && !r.lastError.isEmpty()) {
             TextView err = text("آخر مرة: " + r.lastError, 12, 0xFFB3261E, Typeface.NORMAL);
             row.addView(err);
@@ -168,6 +183,7 @@ public class MainActivity extends Activity {
                 r.enabled = checked;
                 store.put(r);
                 refresh();
+                tellService();
             }
         });
         controls.addView(sw);
@@ -195,6 +211,7 @@ public class MainActivity extends Activity {
                     @Override public void onClick(android.content.DialogInterface d, int w) {
                         store.delete(r.id);
                         refresh();
+                        tellService();
                     }
                 })
                 .setNegativeButton("لا", null)
@@ -386,6 +403,7 @@ public class MainActivity extends Activity {
                         r.armed = true;
                         store.put(r);
                         refresh();
+                        tellService();
                         Toast.makeText(MainActivity.this, "اتحفظت", Toast.LENGTH_SHORT).show();
                     }
                 })

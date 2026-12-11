@@ -276,6 +276,12 @@ public class RuleEngineTest {
                 shownBack != null && shownBack.subId == 4 && "الشريحة ٢".equals(shownBack.simName),
                 shownBack == null ? "null" : ("subId " + shownBack.subId + " name " + shownBack.simName));
 
+        // 15. battery percent comes from level and scale, whatever the phone's capacity is
+        check("percent: a normal scale of 100", RuleEngine.percent(50, 100) == 50, "" + RuleEngine.percent(50, 100));
+        check("percent: a scale of 1000", RuleEngine.percent(250, 1000) == 25, "" + RuleEngine.percent(250, 1000));
+        check("percent: unknown level is -1, not a guess", RuleEngine.percent(-1, 100) == -1, "" + RuleEngine.percent(-1, 100));
+        check("percent: a broken scale is -1", RuleEngine.percent(50, 0) == -1, "" + RuleEngine.percent(50, 0));
+
         System.out.println();
         System.out.println("passed " + passed + ", failed " + failed);
         return failed;

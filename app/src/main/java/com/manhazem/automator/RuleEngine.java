@@ -39,6 +39,15 @@ public class RuleEngine {
     /** A missing SIM is not an emergency: say so, but do not shout every minute. */
     public static final long SIM_RETRY_MS = 600000L;
 
+    /**
+     * Battery percent from what the platform reports. Level and scale, never a capacity in mAh: a phone
+     * with a 5000 mAh battery and one with 3000 both report a scale, and the rule only cares about percent.
+     */
+    public static int percent(int level, int scale) {
+        if (level < 0 || scale <= 0) return -1;
+        return Math.round(level * 100f / scale);
+    }
+
     /** The SIM control only exists when there is something to choose between. */
     public static boolean showSimChoice(int activeSimCount) {
         return activeSimCount > 1;

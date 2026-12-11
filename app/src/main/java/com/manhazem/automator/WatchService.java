@@ -18,6 +18,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.provider.CallLog;
 
+import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
 
@@ -26,6 +27,8 @@ import java.util.List;
  * charger, watches the call log for missed calls, and ticks once a minute for the time rules.
  */
 public class WatchService extends Service {
+    public static final String ACTION_RULES_CHANGED = "com.manhazem.automator.RULES_CHANGED";
+
     public static final String CHANNEL_ID = "watch";
     public static final int NOTIF_ID = 41;
 
@@ -46,7 +49,8 @@ public class WatchService extends Service {
             int level = intent.getIntExtra("level", -1);
             int scale = intent.getIntExtra("scale", 100);
             int plugged = intent.getIntExtra("plugged", 0);
-            if (level >= 0 && scale > 0) battery = Math.round(level * 100f / scale);
+            int pct = RuleEngine.percent(level, scale);
+            if (pct >= 0) battery = pct;
             charging = plugged != 0;
             chargingKnown = true;
             evaluate();
@@ -65,10 +69,11 @@ public class WatchService extends Service {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(batteryReceiver, batteryFilter, Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(batteryReceiver, batteryFilter);
         watchCallLog();
-        startTicking();
+        refreshTicking();
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_RULES_CHANGED.equals(intent.getAction())) refreshTicking();
         return START_STICKY;
     }
 
@@ -110,11 +115,31 @@ public class WatchService extends Service {
         return b.build();
     }
 
+    /**
+     * The clock sweep is the only polling left, and it exists only for time rules: battery, charger and
+     * missed calls all arrive as events. With no time rule the service wakes for nothing, so it stops.
+     */
+    private void refreshTicking() {
+        final boolean needed = hasTimeRule();
+        ui.post(new Runnable() {
+            @Override public void run() {
+                if (needed && !ticking) startTicking();
+                else if (!needed) ticking = false;
+            }
+        });
+    }
+
+    private boolean hasTimeRule() {
+        for (Rule r : store.load()) if (Rule.TIME.equals(r.trigger) && r.enabled) return true;
+        return false;
+    }
+
     private void startTicking() {
         ticking = true;
         ui.postDelayed(new Runnable() {
             @Override public void run() {
                 if (!ticking) return;
+                if (!hasTimeRule()) { ticking = false; return; }
                 evaluateTime();
                 ui.postDelayed(this, 30000);
             }
@@ -177,8 +202,27 @@ public class WatchService extends Service {
         runWith(snapshot());
     }
 
+    /** Only the time rules need the clock; the others arrive as events. */
     private void evaluateTime() {
-        runWith(snapshot());
+        bg.post(new Runnable() {
+            @Override public void run() {
+                List<Rule> all = store.load();
+                List<Rule> timeRules = new ArrayList<>();
+                for (Rule r : all) if (Rule.TIME.equals(r.trigger)) timeRules.add(r);
+                if (timeRules.isEmpty()) {
+                    ticking = false;
+                    return;
+                }
+                RuleEngine.runAll(timeRules, snapshot(), new RuleEngine.Executor() {
+                    @Override public String run(Rule rule) {
+                        String err = Actions.run(WatchService.this, rule);
+                        notifyRule(rule, err);
+                        return err;
+                    }
+                }, System.currentTimeMillis());
+                store.save(all);
+            }
+        });
     }
 
     private void evaluateMissedCall(String number, String id) {

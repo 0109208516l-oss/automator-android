@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.res.AssetFileDescriptor;
 import android.media.AudioAttributes;
+import android.util.Log;
 import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Bundle;
@@ -23,6 +24,8 @@ import android.telephony.SmsManager;
 
 /** Runs one rule's action and reports back what went wrong, so the rule can show it. */
 public class Actions {
+
+    private static final String TAG = "AutomatorClip";
 
     /** Returns null when it worked, or a short Arabic reason when it did not. */
     public static String run(Context ctx, Rule rule) {
@@ -148,7 +151,10 @@ public class Actions {
         } catch (Throwable t) {
             afd = null;                       // deleted, moved, or the permission was taken away
         }
-        if (afd == null) return Clip.missingMessage(rule);
+        if (afd == null) {
+            Log.w(TAG, "clip is gone: " + rule.clipName + " (" + rule.clipUri + ")");
+            return Clip.missingMessage(rule);
+        }
 
         final AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
         try {
@@ -179,6 +185,8 @@ public class Actions {
             });
             mp.start();
             currentClip = mp;
+            Log.i(TAG, "clip started: " + rule.clipName + " (" + mp.getDuration() + " ms, capped at "
+                    + Clip.playMs(mp.getDuration()) + " ms), media volume " + (am == null ? "unknown" : volume.applied));
 
             final MediaPlayer capped = mp;
             new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
@@ -194,6 +202,7 @@ public class Actions {
     }
 
     private static void finishClip(MediaPlayer mp, AudioManager am) {
+        Log.i(TAG, "clip finished, media volume going back to " + volume.saved);
         try { mp.stop(); } catch (Throwable ignored) { }
         try { mp.release(); } catch (Throwable ignored) { }
         if (currentClip == mp) {
