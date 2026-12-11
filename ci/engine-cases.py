@@ -74,6 +74,18 @@ def install_case(trigger, pct):
     return True
 
 
+def notifications():
+    out_ = shell("dumpsys notification --noredact | grep -c 'قاعدة اشتغلت'")
+    try:
+        return int(out_.strip().splitlines()[-1])
+    except Exception:
+        return -1
+
+
+def prefs_dump():
+    return shell('run-as %s cat shared_prefs/rules_v1.xml' % PKG)
+
+
 def runs():
     xml = shell('run-as %s cat shared_prefs/rules_v1.xml' % PKG)
     m = re.search(r'<string name="runs">(.*?)</string>', xml, re.S)
@@ -103,9 +115,11 @@ def case(name, trigger, pct, levels, expected):
     got = []
     for level in levels:
         before = len(runs())
+        notes_before = notifications()
         seen, heard = set_level(level)
         after = len(runs())
-        fired = after > before
+        notes_after = notifications()
+        fired = after > before or notes_after > notes_before
         got.append('y' if fired else 'n')
         latest = runs()
         line = '   level %3d%% -> %s' % (level, 'FIRED' if fired else 'no')
@@ -113,11 +127,16 @@ def case(name, trigger, pct, levels, expected):
             line += '   app says: ' + latest[0]
         out(line)
         out('      platform says: ' + seen)
+        out('      notifications saying a rule ran: %d -> %d, history lines: %d -> %d'
+            % (notes_before, notes_after, before, after))
         for l in heard.splitlines():
             out('      app log: ' + l)
     actual = ''.join(got)
     verdict = 'OK' if actual == expected else 'MISMATCH'
     out('   expected %s, app did %s  -> %s' % (expected, actual, verdict))
+    out('   stored state after the case:')
+    for l in prefs_dump().splitlines():
+        out('      ' + l)
     if actual != expected:
         FAILS.append('%s: expected %s, app did %s' % (name, expected, actual))
 
