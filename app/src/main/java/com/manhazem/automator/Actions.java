@@ -72,11 +72,25 @@ public class Actions {
         return RuleEngine.simMissingMessage(rule);
     }
 
+    /**
+     * True when that SIM is really in the phone. Unknown (no permission to look) counts as present,
+     * because a missing answer is not a reason to block a rule he set up. A SIM we can see is gone is
+     * always a refusal: the emulator showed that SmsManager for a subscription that is not there does
+     * not complain, so the check has to happen here, not in the platform.
+     */
+    private static boolean subPresent(Context ctx, int subId) {
+        int[] ids = Sims.ids(ctx);
+        if (ids == null) return true;
+        for (int id : ids) if (id == subId) return true;
+        return false;
+    }
+
     private static String call(Context ctx, Rule rule) {
         String digits = RuleEngine.digits(rule.target);
         if (digits.isEmpty()) return "مفيش رقم متحدد";
         if (rule.subId >= 0) {
             // he picked a SIM: place the call through that line, and never let the system pick another
+            if (!subPresent(ctx, rule.subId)) return missingSim(rule);
             PhoneAccountHandle h = handleFor(ctx, rule.subId);
             if (h == null) return missingSim(rule);
             TelecomManager tm = (TelecomManager) ctx.getSystemService(Context.TELECOM_SERVICE);
@@ -106,6 +120,7 @@ public class Actions {
         SmsManager sm;
         if (rule.subId >= 0) {
             // the manager for that subscription, so the message leaves on the line he picked
+            if (!subPresent(ctx, rule.subId)) return missingSim(rule);
             try {
                 sm = SmsManager.getSmsManagerForSubscriptionId(rule.subId);
             } catch (Throwable t) {
