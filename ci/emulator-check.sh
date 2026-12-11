@@ -1,0 +1,47 @@
+#!/bin/bash
+# Everything the emulator has to prove, in one script: the emulator action gives each line its own
+# shell, so the multi-line work lives here instead of in the workflow.
+set -u
+mkdir -p artifacts
+
+echo "== device =="
+adb devices
+adb shell getprop ro.build.version.sdk
+adb shell getprop ro.product.model
+
+echo "== what the emulator says about SIMs =="
+adb shell dumpsys isub 2>&1 | grep -E "defaultSubId|ActiveSubInfoList|simCount|number=" | head -10 || true
+
+echo "== install =="
+adb install -r -t app/build/outputs/apk/debug/app-debug.apk
+adb shell pm revoke com.manhazem.automator android.permission.CALL_PHONE || true
+adb exec-out screencap -p > artifacts/01-installed.png || true
+
+echo "== instrumented tests =="
+./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
+TEST_RC=$?
+echo "connectedDebugAndroidTest exit code: $TEST_RC"
+adb exec-out screencap -p > artifacts/02-after-tests.png || true
+
+echo "== what each test did =="
+for f in app/build/outputs/androidTest-results/connected/*.xml; do
+  echo "--- $f"
+  grep -o '<testcase name="[^"]*" classname="[^"]*"' "$f" || true
+  grep -o '<failure[^>]*message="[^"]*"' "$f" || true
+  sed -n '/<system-out>/,/<\/system-out>/p' "$f" | head -120 || true
+done
+
+echo "== does a saved rule survive the app process being killed =="
+adb shell am force-stop com.manhazem.automator
+adb shell am start -n com.manhazem.automator/.MainActivity
+sleep 5
+adb exec-out screencap -p > artifacts/03-after-relaunch.png || true
+adb shell uiautomator dump /sdcard/window.xml > /dev/null 2>&1 || true
+adb shell cat /sdcard/window.xml > artifacts/window-after-relaunch.xml || true
+if grep -q '01001234567' artifacts/window-after-relaunch.xml; then
+  echo "RULE SURVIVED THE PROCESS KILL: the saved rule is on the screen after relaunch"
+else
+  echo "RULE NOT FOUND AFTER RELAUNCH"
+fi
+
+exit $TEST_RC
