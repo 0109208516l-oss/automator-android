@@ -181,13 +181,14 @@ def main():
     time.sleep(0.6)
     shot('form-3-charger-vibrate.png')
 
-    print('== a saved rule: «البطارية توصل ١٠٠٪ → يتصل» ==')
+    print('== a saved rule: «البطارية توصل ١٠٠٪ → يبعت رسالة» ==')
     if not form_is_open():
         open_form()
     choose_from_spinner(0, 'البطارية توصل نسبة')
+    # the text fields, in order: name, percentage, target number, message
     fields = [n for n in nodes() if n['cls'].endswith('EditText')]
-    if fields:
-        x, y = fields[0]['center']
+    if len(fields) >= 2:
+        x, y = fields[1]['center']          # the percentage
         shell('input tap %d %d' % (x, y))
         time.sleep(0.4)
         for _ in range(4):
@@ -198,8 +199,8 @@ def main():
     shot('form-5-sentence-while-filling.png')
     choose_from_spinner(1, 'يبعت رسالة')
     fields = [n for n in nodes() if n['cls'].endswith('EditText')]
-    if len(fields) >= 2:
-        x, y = fields[1]['center']
+    if len(fields) >= 3:
+        x, y = fields[2]['center']          # the number to send to
         shell('input tap %d %d' % (x, y))
         time.sleep(0.4)
         shell('input text 01001234567')
@@ -207,7 +208,7 @@ def main():
         time.sleep(0.6)
     shot('form-6-sentence-with-the-number.png')
     tap_text('احفظ', label='save the «توصل 100» rule')
-    time.sleep(2.0)
+    time.sleep(2.5)
     shot('form-7-card-to-100.png')
 
     print('== form: a rule that can never work is refused ==')
