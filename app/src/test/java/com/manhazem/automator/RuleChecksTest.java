@@ -25,4 +25,9 @@ public class RuleChecksTest {
     public void mergedSoundAction() {
         assertEquals("merged sound checks failed", 0, MergeTest.run());
     }
+
+    @Test
+    public void batteryBoundaries() {
+        assertEquals("battery boundary checks failed", 0, BoundaryTest.run());
+    }
 }

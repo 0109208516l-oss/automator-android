@@ -14,6 +14,7 @@ public class RuleStore {
     private static final String PREFS = "rules_v1";
     private static final String KEY = "rules";
     private static final String KEY_WATCH = "watch_on";
+    private static final String KEY_RUNS = "runs";
 
     private final SharedPreferences prefs;
 
@@ -67,6 +68,35 @@ public class RuleStore {
     public synchronized Rule get(String id) {
         for (Rule r : load()) if (r.id.equals(id)) return r;
         return null;
+    }
+
+    /** The last few things the rules did, newest first, so a call or a message is never a mystery. */
+    public synchronized void addRun(String line) {
+        try {
+            JSONArray arr = new JSONArray();
+            arr.put(line);
+            String raw = prefs.getString(KEY_RUNS, "");
+            if (raw != null && !raw.isEmpty()) {
+                JSONArray old = new JSONArray(raw);
+                for (int i = 0; i < old.length() && arr.length() < 5; i++) arr.put(old.getString(i));
+            }
+            prefs.edit().putString(KEY_RUNS, arr.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    public synchronized List<String> recentRuns() {
+        List<String> out = new ArrayList<>();
+        try {
+            JSONArray arr = new JSONArray(prefs.getString(KEY_RUNS, "[]"));
+            for (int i = 0; i < arr.length(); i++) out.add(arr.getString(i));
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    public synchronized void clearRuns() {
+        prefs.edit().remove(KEY_RUNS).apply();
     }
 
     /** The system killed the service and brought it back: say it once, without blaming him. */

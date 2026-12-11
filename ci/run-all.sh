@@ -9,6 +9,8 @@ python3 ci/capture.py
 echo "capture finished"
 python3 ci/forms.py
 echo "form pictures finished"
+python3 ci/engine-cases.py
+echo "engine cases finished"
 bash ci/alarm-check.sh
 echo "alarm check finished"
 exit $RC

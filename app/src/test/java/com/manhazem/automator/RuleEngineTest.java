@@ -27,6 +27,7 @@ public class RuleEngineTest {
 
     static Rule batteryRule(String kind, int pct) {
         Rule r = new Rule();
+        r.primed = true;        // these checks are about an established rule, not the first reading
         r.trigger = kind;
         r.pct = pct;
         r.action = Rule.CALL;

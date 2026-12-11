@@ -365,14 +365,23 @@ public class WatchService extends Service {
         return b.build();
     }
 
+    /** The line he sees in the app and in the notification: which rule, and to which number. */
+    private String runLine(Rule r, String err) {
+        String when = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(new java.util.Date());
+        String what = (r.title == null || r.title.trim().isEmpty()) ? Rule.describeTrigger(r) : r.title;
+        String did = err == null ? Rule.describeAction(r) : "مقدرتش: " + err;
+        return when + " · " + what + " → " + did;
+    }
+
     private void notifyRule(Rule r, String err) {
+        try { store.addRun(runLine(r, err)); } catch (Throwable ignored) { }
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (nm == null) return;
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= 26) b = new Notification.Builder(this, CHANNEL_ID);
         else b = new Notification.Builder(this);
         b.setContentTitle("قاعدة اشتغلت")
-                .setContentText(err == null ? r.describe() : "مقدرتش: " + err)
+                .setContentText(runLine(r, err))
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setAutoCancel(true);
         try { nm.notify((int) (System.currentTimeMillis() % 100000), b.build()); } catch (Throwable ignored) { }

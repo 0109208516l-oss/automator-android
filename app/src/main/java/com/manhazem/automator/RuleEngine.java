@@ -96,25 +96,45 @@ public class RuleEngine {
         }
     }
 
+    /**
+     * «البطارية توصل نسبة X»: fires when the level is at or below X, once. It only arms again after the
+     * level has gone back clearly above X, and the first reading it ever sees only records the state.
+     */
     private static boolean batteryBelow(Rule r, Snapshot s) {
         if (s.battery < 0) return false;
-        if (s.battery <= r.pct) {
+        boolean met = s.battery <= r.pct;
+        if (!r.primed) {
+            r.primed = true;
+            r.armed = !met;               // already under the line: wait until it comes back up first
+            return false;
+        }
+        if (met) {
             if (!r.armed) return false;
             r.armed = false;              // fires once per crossing
             return true;
         }
-        if (s.battery > r.pct) r.armed = true;   // back above: ready again
+        r.armed = true;                   // above the line again: ready
         return false;
     }
 
+    /**
+     * «البطارية ترجع فوق نسبة X»: fires when the level is at or above X, once. It only arms again after the
+     * level has gone back clearly below X, and the first reading it ever sees only records the state.
+     */
     private static boolean batteryAbove(Rule r, Snapshot s) {
         if (s.battery < 0) return false;
-        if (s.battery >= r.pct) {
+        boolean met = s.battery >= r.pct;
+        if (!r.primed) {
+            r.primed = true;
+            r.armed = !met;               // already over the line: wait until it drops first
+            return false;
+        }
+        if (met) {
             if (!r.armed) return false;
             r.armed = false;
             return true;
         }
-        if (s.battery < r.pct) r.armed = true;
+        r.armed = true;                   // below the line again: ready
         return false;
     }
 

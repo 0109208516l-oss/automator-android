@@ -205,6 +205,18 @@ public class MainActivity extends Activity {
             notice.setPadding(0, dp(6), 0, dp(6));
             rulesBox.addView(notice);
         }
+        List<String> ran = store.recentRuns();
+        if (!ran.isEmpty()) {
+            LinearLayout did = card();
+            did.addView(text("آخر اللي القواعد عملته", 14, INK, Typeface.BOLD));
+            for (String line : ran) did.addView(text(line, 13, MUTED, Typeface.NORMAL));
+            Button clear = compactButton("مسح");
+            clear.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { store.clearRuns(); refresh(); }
+            });
+            did.addView(clear);
+            rulesBox.addView(did);
+        }
         List<Rule> rules = store.load();
         if (rules.isEmpty()) {
             TextView empty = text("لسه مفيش قواعد. دوس «إضافة قاعدة» فوق.", 14, MUTED, Typeface.NORMAL);
@@ -222,6 +234,12 @@ public class MainActivity extends Activity {
             row.addView(text(r.title, 15, INK, Typeface.BOLD));
         }
         row.addView(text(r.describe(), 15, INK, Typeface.NORMAL));
+        if (Rule.BATTERY_ABOVE.equals(r.trigger) && r.pct >= 100) {
+            row.addView(text("القاعدة دي مش هتشتغل: البطارية ما بترجعش فوق ١٠٠٪.", 12, 0xFFB3261E, Typeface.NORMAL));
+        }
+        if (Rule.BATTERY_BELOW.equals(r.trigger) && r.pct <= 0) {
+            row.addView(text("القاعدة دي مش هتشتغل: البطارية ما بتوصلش صفر وهي شغالة.", 12, 0xFFB3261E, Typeface.NORMAL));
+        }
         if (r.lastFiredAt > 0) {
             java.text.DateFormat f = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT);
             row.addView(text("اشتغلت " + f.format(new java.util.Date(r.lastFiredAt)), 12, 0xFF1B6E4A, Typeface.NORMAL));
@@ -239,6 +257,10 @@ public class MainActivity extends Activity {
         sw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
                 r.enabled = checked;
+                if (checked) {
+                    r.armed = true;
+                    r.primed = false;          // same rule as saving: the first reading only records
+                }
                 store.put(r);
                 refresh();
                 tellService();
@@ -501,6 +523,7 @@ public class MainActivity extends Activity {
                             r.simCarrier = "";
                         }
                         r.armed = true;
+                        r.primed = false;      // the first reading after saving only records the state
                         store.put(r);
                         refresh();
                         tellService();

@@ -22,6 +22,7 @@ public class ClipTest {
 
     static Rule clipRule(String uri, String name) {
         Rule r = new Rule();
+        r.primed = true;        // an established rule, not the first reading
         r.trigger = Rule.BATTERY_BELOW;
         r.pct = 10;
         r.action = Rule.CLIP;

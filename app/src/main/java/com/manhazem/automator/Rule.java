@@ -39,6 +39,7 @@ public class Rule {
 
     // live state, saved with the rule so a reboot does not repeat an old firing
     public boolean armed = true;
+    public boolean primed = false;   // false until the first reading has been seen: that one only records
     public int lastBattery = -1;
     public boolean lastCharging = false;
     public boolean seenCharging = false;
@@ -67,6 +68,7 @@ public class Rule {
         o.put("clipUri", clipUri);
         o.put("clipName", clipName);
         o.put("armed", armed);
+        o.put("primed", primed);
         o.put("lastBattery", lastBattery);
         o.put("lastCharging", lastCharging);
         o.put("seenCharging", seenCharging);
@@ -98,6 +100,7 @@ public class Rule {
         r.clipUri = o.optString("clipUri", "");
         r.clipName = o.optString("clipName", "");
         r.armed = o.optBoolean("armed", true);
+        r.primed = o.optBoolean("primed", false);
         r.lastBattery = o.optInt("lastBattery", -1);
         r.lastCharging = o.optBoolean("lastCharging", false);
         r.seenCharging = o.optBoolean("seenCharging", false);
