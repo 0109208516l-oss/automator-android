@@ -27,13 +27,15 @@ import java.util.List;
  * The watcher. It does nothing between events:
  * battery and charger come from the platform's own battery broadcast, missed calls from a call-log
  * observer that is only registered when a rule needs it, and a time rule is an exact alarm that the
- * system fires at the chosen minute. There is no timer and no periodic work anywhere in here.
+ * system fires at the chosen minute. On top of that one inexact alarm wakes us every five minutes to read
+ * the level once as a safety net, in case a broadcast was missed. There is no sweeping timer in here.
  */
 public class WatchService extends Service {
 
     public static final String ACTION_RULES_CHANGED = "com.manhazem.automator.RULES_CHANGED";
     public static final String ACTION_USER_START = "com.manhazem.automator.USER_START";
     public static final String ACTION_TIME_RULE = "com.manhazem.automator.TIME_RULE";
+    public static final String ACTION_CADENCE = "com.manhazem.automator.CADENCE";
     public static final String EXTRA_RULE_ID = "ruleId";
 
     public static final String CHANNEL_ID = "watch";
@@ -55,28 +57,45 @@ public class WatchService extends Service {
 
     private final BroadcastReceiver batteryReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
-            int level = intent.getIntExtra("level", -1);
-            int scale = intent.getIntExtra("scale", 100);
-            boolean plugged = intent.getIntExtra("plugged", 0) != 0;
-            int pct = RuleEngine.percent(level, scale);
+            int pct = RuleEngine.percent(intent.getIntExtra("level", -1), intent.getIntExtra("scale", 100));
             if (pct < 0) return;
-            battery = pct;
-            charging = plugged;
-            chargingKnown = true;
-
-            boolean first = lastLevel == -99 && lastPlugged == null;
-            boolean changed = pct != lastLevel || lastPlugged == null || plugged != lastPlugged;
-            lastLevel = pct;
-            lastPlugged = plugged;
-            if (first || !changed) return;      // the sticky broadcast only tells us where we start
-            evaluate(new RuleFilter() {
-                @Override public boolean keep(Rule r) {
-                    return Rule.BATTERY_BELOW.equals(r.trigger) || Rule.BATTERY_ABOVE.equals(r.trigger)
-                            || Rule.CHARGER_ON.equals(r.trigger) || Rule.CHARGER_OFF.equals(r.trigger);
-                }
-            });
+            applyBattery(pct, intent.getIntExtra("plugged", 0) != 0, true);
         }
     };
+
+    /**
+     * @param fromBroadcast true when the platform told us something changed; false for the five-minute
+     *                      safety read, which must not fire a rule the broadcast already handled.
+     */
+    private void applyBattery(int pct, boolean plugged, boolean fromBroadcast) {
+        battery = pct;
+        charging = plugged;
+        chargingKnown = true;
+        boolean first = lastLevel == -99 && lastPlugged == null;
+        boolean changed = pct != lastLevel || lastPlugged == null || plugged != lastPlugged;
+        lastLevel = pct;
+        lastPlugged = plugged;
+        if (first) return;                       // the sticky broadcast only tells us where we start
+        if (fromBroadcast && !changed) return;
+        evaluate(new RuleFilter() {
+            @Override public boolean keep(Rule r) {
+                return Rule.BATTERY_BELOW.equals(r.trigger) || Rule.BATTERY_ABOVE.equals(r.trigger)
+                        || Rule.CHARGER_ON.equals(r.trigger) || Rule.CHARGER_OFF.equals(r.trigger);
+            }
+        });
+    }
+
+    /** The safety read: one sticky battery read, no listener, no wake lock. */
+    private void readBatteryOnce() {
+        try {
+            Intent i = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (i == null) return;
+            int pct = RuleEngine.percent(i.getIntExtra("level", -1), i.getIntExtra("scale", 100));
+            if (pct < 0) return;
+            applyBattery(pct, i.getIntExtra("plugged", 0) != 0, false);
+        } catch (Throwable ignored) {
+        }
+    }
 
     @Override public void onCreate() {
         super.onCreate();
@@ -90,6 +109,7 @@ public class WatchService extends Service {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(batteryReceiver, batteryFilter, Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(batteryReceiver, batteryFilter);
         refreshWiring();
+        scheduleCadence();
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -98,6 +118,8 @@ public class WatchService extends Service {
             refreshWiring();
         } else if (ACTION_TIME_RULE.equals(action)) {
             runTimeRule(intent.getStringExtra(EXTRA_RULE_ID));
+        } else if (ACTION_CADENCE.equals(action)) {
+            readBatteryOnce();
         } else if (!ACTION_USER_START.equals(action) && store.watchOn()) {
             // no action means the system restarted us after killing the service: tell him once
             store.markSystemRestart();
@@ -113,6 +135,7 @@ public class WatchService extends Service {
     @Override public void onDestroy() {
         try { unregisterReceiver(batteryReceiver); } catch (Throwable ignored) { }
         stopWatchingCalls();
+        try { cancelCadence(); } catch (Throwable ignored) { }
         if (worker != null) worker.quitSafely();
         super.onDestroy();
     }
@@ -124,6 +147,35 @@ public class WatchService extends Service {
         if (needsCalls()) startWatchingCalls();
         else stopWatchingCalls();
         scheduleTimeRules();
+    }
+
+    /** One inexact alarm every five minutes: a short safety read, not a sweep. */
+    private void scheduleCadence() {
+        AlarmManager am = (AlarmManager) getSystemService(ALARM_SERVICE);
+        if (am == null) return;
+        PendingIntent pi = cadenceAlarm();
+        am.cancel(pi);
+        long every = 5L * 60L * 1000L;
+        long first = System.currentTimeMillis() + every;
+        try {
+            am.setInexactRepeating(AlarmManager.RTC, first, every, pi);
+        } catch (Throwable t) {
+            try { am.set(AlarmManager.RTC, first, pi); } catch (Throwable ignored) { }
+        }
+    }
+
+    private void cancelCadence() {
+        AlarmManager am = (AlarmManager) getSystemService(ALARM_SERVICE);
+        if (am == null) return;
+        am.cancel(cadenceAlarm());
+    }
+
+    private PendingIntent cadenceAlarm() {
+        Intent i = new Intent(this, TimeAlarmReceiver.class);
+        i.setAction(ACTION_CADENCE);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
+        return PendingIntent.getBroadcast(this, 7001, i, flags);
     }
 
     private boolean needsCalls() {

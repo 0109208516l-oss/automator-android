@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.TimePickerDialog;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -59,6 +60,8 @@ public class MainActivity extends Activity {
     private LinearLayout rulesBox;
     private Button watchBtn;
     private LinearLayout permsBox;
+    private TextView batteryLine;
+    private android.content.BroadcastReceiver batteryWatch;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -69,6 +72,36 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         refresh();
+        showBattery(registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED)));
+        try {
+            batteryWatch = new android.content.BroadcastReceiver() {
+                @Override public void onReceive(android.content.Context c, Intent i) { showBattery(i); }
+            };
+            IntentFilter f = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(batteryWatch, f, android.content.Context.RECEIVER_NOT_EXPORTED);
+            else registerReceiver(batteryWatch, f);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    @Override protected void onPause() {
+        if (batteryWatch != null) {
+            try { unregisterReceiver(batteryWatch); } catch (Throwable ignored) { }
+            batteryWatch = null;
+        }
+        super.onPause();
+    }
+
+    /** The percentage at the top of the screen, read from the platform, never guessed. */
+    private void showBattery(Intent i) {
+        if (batteryLine == null) return;
+        int pct = i == null ? -1 : RuleEngine.percent(i.getIntExtra("level", -1), i.getIntExtra("scale", 100));
+        if (pct < 0) {
+            batteryLine.setText("البطارية: مقدرتش أقراها");
+            return;
+        }
+        boolean plugged = i.getIntExtra("plugged", 0) != 0;
+        batteryLine.setText("البطارية " + pct + "%" + (plugged ? " · الشاحن متوصل" : ""));
     }
 
     // ---------- screen ----------
@@ -82,6 +115,10 @@ public class MainActivity extends Activity {
         scroll.addView(root);
 
         root.addView(text("مهام الموبايل", 20, INK, Typeface.BOLD));
+
+        batteryLine = text("البطارية …", 13, MUTED, Typeface.NORMAL);
+        batteryLine.setPadding(0, dp(6), 0, 0);
+        root.addView(batteryLine);
 
         // top line: the add button, big, with the tiny monitor switch beside it
         LinearLayout top = new LinearLayout(this);
