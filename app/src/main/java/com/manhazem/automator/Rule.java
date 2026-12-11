@@ -93,6 +93,7 @@ public class Rule {
         r.daily = o.optBoolean("daily", true);
         r.action = o.optString("action", CALL);
         if (CLIP.equals(r.action)) r.action = SOUND;      // the old clip action is «يعمل صوت» with a file now
+        if (BATTERY_ABOVE.equals(r.trigger)) r.trigger = BATTERY_BELOW;   // one battery condition now
         r.target = o.optString("target", "");
         r.text = o.optString("text", "");
         r.title = o.optString("title", "");
@@ -121,12 +122,13 @@ public class Rule {
 
     public static String describeTrigger(Rule r) {
         switch (r.trigger) {
-            case BATTERY_BELOW: return "البطارية نزلت لـ " + r.pct + "% أو أقل";
-            case BATTERY_ABOVE: return "البطارية وصلت لـ " + r.pct + "% أو أكتر";
-            case CHARGER_ON: return "الشاحن يتوصل";
-            case CHARGER_OFF: return "الشاحن يتفصل";
-            case MISSED_CALL: return r.number.isEmpty() ? "مكالمة فايتة من أي رقم" : "مكالمة فايتة من " + r.number;
-            case TIME: return "الساعة " + String.format("%02d:%02d", r.minuteOfDay / 60, r.minuteOfDay % 60) + (r.daily ? " كل يوم" : " مرة واحدة");
+            // the card and the form read as one sentence: «لما … → …»
+            case BATTERY_BELOW:
+            case BATTERY_ABOVE: return "لما البطارية توصل " + r.pct + "%";
+            case CHARGER_ON: return "لما الشاحن يتوصل";
+            case CHARGER_OFF: return "لما الشاحن يتفصل";
+            case MISSED_CALL: return r.number.isEmpty() ? "لما تيجي مكالمة فايتة من أي رقم" : "لما تيجي مكالمة فايتة من " + r.number;
+            case TIME: return "لما الساعة تبقى " + String.format("%02d:%02d", r.minuteOfDay / 60, r.minuteOfDay % 60) + (r.daily ? " كل يوم" : " مرة واحدة");
             default: return r.trigger;
         }
     }

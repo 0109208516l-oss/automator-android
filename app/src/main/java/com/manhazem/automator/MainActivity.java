@@ -42,12 +42,10 @@ public class MainActivity extends Activity {
     private static final int ACCENT = 0xFF1B3A31;
 
     private static final String[] TRIGGER_LABELS = {
-            "البطارية نزلت لـ … أو أقل", "البطارية وصلت لـ … أو أكتر", "الشاحن يتوصل",
-            "الشاحن يتفصل", "مكالمة فايتة من رقم", "وقت معين"
+            "البطارية توصل نسبة", "الشاحن يتوصل", "الشاحن يتفصل", "مكالمة فايتة من رقم", "وقت معين"
     };
     private static final String[] TRIGGERS = {
-            Rule.BATTERY_BELOW, Rule.BATTERY_ABOVE, Rule.CHARGER_ON,
-            Rule.CHARGER_OFF, Rule.MISSED_CALL, Rule.TIME
+            Rule.BATTERY_BELOW, Rule.CHARGER_ON, Rule.CHARGER_OFF, Rule.MISSED_CALL, Rule.TIME
     };
     private static final String[] ACTION_LABELS = {"يتصل برقم", "يبعت رسالة", "يعمل صوت", "يهتز"};
     private static final String[] ACTIONS = {Rule.CALL, Rule.SMS, Rule.SOUND, Rule.VIBRATE};
@@ -247,13 +245,6 @@ public class MainActivity extends Activity {
                 }
             });
             row.addView(fix);
-        }
-        if (Rule.BATTERY_BELOW.equals(r.trigger) && r.pct >= 100) {
-            row.addView(text("القاعدة دي هتشتغل غلط: البطارية دايمًا تحت ١٠٠٪. لو تقصد لما تبقى مليانة، خليها «وصلت لـ … أو أكتر».",
-                    12, 0xFFB3261E, Typeface.NORMAL));
-        }
-        if (Rule.BATTERY_BELOW.equals(r.trigger) && r.pct <= 0) {
-            row.addView(text("القاعدة دي مش هتشتغل: البطارية ما بتنزلش تحت صفر.", 12, 0xFFB3261E, Typeface.NORMAL));
         }
         if (r.lastFiredAt > 0) {
             java.text.DateFormat f = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT);
@@ -456,6 +447,29 @@ public class MainActivity extends Activity {
         clipRow.addView(clipHint);
         box.addView(clipRow);
 
+        final TextView preview = text("", 15, INK, Typeface.BOLD);
+        preview.setPadding(0, dp(4), 0, dp(8));
+        box.addView(preview, 0);
+
+        final Runnable updatePreview = new Runnable() {
+            @Override public void run() {
+                Rule shown = new Rule();
+                shown.trigger = TRIGGERS[trigger.getSelectedItemPosition()];
+                int value = 10;
+                try { value = Integer.parseInt(RuleEngine.digits(pct.getText().toString().trim())); } catch (Throwable ignored) { }
+                shown.pct = value;
+                shown.number = number.getText().toString().trim();
+                shown.minuteOfDay = picked[0];
+                shown.daily = daily.isChecked();
+                shown.action = ACTIONS[action.getSelectedItemPosition()];
+                shown.target = target.getText().toString().trim();
+                boolean wantsClip = Rule.SOUND.equals(shown.action) && soundGroup.getCheckedRadioButtonId() == 3002;
+                shown.clipName = wantsClip ? pickedClipName : "";
+                shown.clipPath = wantsClip ? pickedClipPath : "";
+                preview.setText(Rule.describeTrigger(shown) + " → " + Rule.describeAction(shown));
+            }
+        };
+
         final Runnable sync = new Runnable() {
             @Override public void run() {
                 String t = TRIGGERS[trigger.getSelectedItemPosition()];
@@ -469,6 +483,7 @@ public class MainActivity extends Activity {
                 soundRow.setVisibility(Rule.SOUND.equals(a) ? View.VISIBLE : View.GONE);
                 boolean wantsClip = Rule.SOUND.equals(a) && soundGroup.getCheckedRadioButtonId() == 3002;
                 clipRow.setVisibility(wantsClip ? View.VISIBLE : View.GONE);
+                updatePreview.run();
             }
         };
         android.widget.AdapterView.OnItemSelectedListener sel = new android.widget.AdapterView.OnItemSelectedListener() {
@@ -480,6 +495,15 @@ public class MainActivity extends Activity {
         soundGroup.setOnCheckedChangeListener(new android.widget.RadioGroup.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(android.widget.RadioGroup g, int checkedId) { sync.run(); }
         });
+        android.text.TextWatcher watcher = new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s2, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s2, int start, int before, int count) { }
+            @Override public void afterTextChanged(android.text.Editable e) { updatePreview.run(); }
+        };
+        pct.addTextChangedListener(watcher);
+        number.addTextChangedListener(watcher);
+        target.addTextChangedListener(watcher);
+        msg.addTextChangedListener(watcher);
         sync.run();
 
         ScrollView sc = new ScrollView(this);
@@ -495,10 +519,6 @@ public class MainActivity extends Activity {
                         String pctText = pct.getText().toString().trim();
                         int value = 10;
                         try { value = Integer.parseInt(RuleEngine.digits(pctText)); } catch (Throwable ignored) { }
-                        if (Rule.BATTERY_BELOW.equals(t) && value >= 100) {
-                            offerBatteryAbove(trigger, value);
-                            return;
-                        }
                         if (Rule.BATTERY_BELOW.equals(t) && value < 1) {
                             Toast.makeText(MainActivity.this, "النسبة لازم تكون أكبر من صفر", Toast.LENGTH_LONG).show();
                             return;
@@ -595,32 +615,15 @@ public class MainActivity extends Activity {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show();
     }
 
+    
+    
+    
     /** The picker took over the screen: make sure the form is still there when it returns. */
     private void restoreForm() {
         try {
             if (formDialog != null && !formDialog.isShowing()) formDialog.show();
         } catch (Throwable ignored) {
         }
-    }
-
-    
-    /**
-     * «البطارية توصل ١٠٠٪» is true almost all the time, so it would fire on any change. What he means is
-     * «ترجع فوق نسبة ١٠٠٪», which fires when the phone is full.
-     */
-    private void offerBatteryAbove(final Spinner trigger, final int value) {
-        new AlertDialog.Builder(this)
-                .setTitle("القاعدة دي هتشتغل غلط")
-                .setMessage("«البطارية نزلت لـ " + value + "٪ أو أقل» معناها إنها تحت " + value + "٪، وده معظم الوقت. "
-                        + "لو تقصد لما البطارية تبقى مليانة، خليها «البطارية وصلت لـ " + value + "٪ أو أكتر». أحولها؟")
-                .setPositiveButton("حوّلها", new android.content.DialogInterface.OnClickListener() {
-                    @Override public void onClick(android.content.DialogInterface d, int w) {
-                        trigger.setSelection(indexOf(TRIGGERS, Rule.BATTERY_ABOVE));
-                        Toast.makeText(MainActivity.this, "بقت «البطارية وصلت لـ … أو أكتر». دوس «احفظ»", Toast.LENGTH_LONG).show();
-                    }
-                })
-                .setNegativeButton("خلاص", null)
-                .show();
     }
 
     /** Small helper so the save check can ask the same question the player asks. */

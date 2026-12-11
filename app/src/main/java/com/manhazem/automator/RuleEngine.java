@@ -86,8 +86,7 @@ public class RuleEngine {
         if (Rule.BATTERY_BELOW.equals(r.trigger) || Rule.BATTERY_ABOVE.equals(r.trigger)) {
             if (r.primed || s.battery < 0) return;
             r.primed = true;
-            boolean met = Rule.BATTERY_BELOW.equals(r.trigger) ? s.battery <= r.pct : s.battery >= r.pct;
-            r.armed = !met;
+            r.armed = s.battery != r.pct;
             return;
         }
         if (Rule.CHARGER_ON.equals(r.trigger) || Rule.CHARGER_OFF.equals(r.trigger)) {
@@ -103,9 +102,8 @@ public class RuleEngine {
         if (s.nowMillis > 0 && r.retryAt > 0 && s.nowMillis < r.retryAt) return false;
         switch (r.trigger) {
             case Rule.BATTERY_BELOW:
-                return batteryBelow(r, s);
-            case Rule.BATTERY_ABOVE:
-                return batteryAbove(r, s);
+            case Rule.BATTERY_ABOVE:          // old rules with «فوق» are the same single condition now
+                return batteryAt(r, s);
             case Rule.CHARGER_ON:
             case Rule.CHARGER_OFF:
                 return charger(r, s);
@@ -119,44 +117,24 @@ public class RuleEngine {
     }
 
     /**
-     * «البطارية توصل نسبة X»: fires when the level is at or below X, once. It only arms again after the
-     * level has gone back clearly above X, and the first reading it ever sees only records the state.
+     * «البطارية توصل X»: fires the moment the level arrives at X, from above or from below, once. It arms
+     * again as soon as the level moves off X, and the first reading a rule ever sees only records the state,
+     * so a rule made while the phone already sits on X stays quiet until it leaves and comes back.
      */
-    private static boolean batteryBelow(Rule r, Snapshot s) {
+    private static boolean batteryAt(Rule r, Snapshot s) {
         if (s.battery < 0) return false;
-        boolean met = s.battery <= r.pct;
+        boolean met = s.battery == r.pct;
         if (!r.primed) {
             r.primed = true;
-            r.armed = !met;               // already under the line: wait until it comes back up first
+            r.armed = !met;               // already on the number: wait until it moves away first
             return false;
         }
         if (met) {
             if (!r.armed) return false;
-            r.armed = false;              // fires once per crossing
+            r.armed = false;              // fires once per arrival
             return true;
         }
-        r.armed = true;                   // above the line again: ready
-        return false;
-    }
-
-    /**
-     * «البطارية ترجع فوق نسبة X»: fires when the level is at or above X, once. It only arms again after the
-     * level has gone back clearly below X, and the first reading it ever sees only records the state.
-     */
-    private static boolean batteryAbove(Rule r, Snapshot s) {
-        if (s.battery < 0) return false;
-        boolean met = s.battery >= r.pct;
-        if (!r.primed) {
-            r.primed = true;
-            r.armed = !met;               // already over the line: wait until it drops first
-            return false;
-        }
-        if (met) {
-            if (!r.armed) return false;
-            r.armed = false;
-            return true;
-        }
-        r.armed = true;                   // below the line again: ready
+        r.armed = true;                   // moved off the number: ready for the next arrival
         return false;
     }
 

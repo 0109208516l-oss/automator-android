@@ -42,32 +42,35 @@ public class RuleEngineTest {
     }
 
     public static int run() {
-        // 1. battery below: once per crossing, and it re-arms above the threshold
-        Rule below = batteryRule(Rule.BATTERY_BELOW, 10);
+        // 1. «البطارية توصل 10»: arriving at 10 fires once, moving off it arms the rule again
+        Rule arrive = batteryRule(Rule.BATTERY_BELOW, 10);
         Recorder rec = new Recorder();
-        List<Rule> one = new ArrayList<>(); one.add(below);
+        List<Rule> one = new ArrayList<>(); one.add(arrive);
         RuleEngine.runAll(one, at("2026-12-11", 9, 0).battery(50, false), rec, 1L);
-        check("battery below: nothing at 50%", rec.fired.isEmpty(), "fired " + rec.fired.size());
+        check("battery: nothing at 50%", rec.fired.isEmpty(), "fired " + rec.fired.size());
         RuleEngine.runAll(one, at("2026-12-11", 9, 5).battery(10, false), rec, 2L);
-        check("battery below: fires at exactly 10%", rec.fired.size() == 1, "fired " + rec.fired.size());
+        check("battery: fires the moment it arrives at 10%", rec.fired.size() == 1, "fired " + rec.fired.size());
         RuleEngine.runAll(one, at("2026-12-11", 9, 6).battery(9, false), rec, 3L);
         RuleEngine.runAll(one, at("2026-12-11", 9, 7).battery(8, false), rec, 4L);
-        check("battery below: does not fire again while still low", rec.fired.size() == 1, "fired " + rec.fired.size());
+        check("battery: does not fire again once it has left 10%", rec.fired.size() == 1, "fired " + rec.fired.size());
         RuleEngine.runAll(one, at("2026-12-11", 9, 8).battery(40, false), rec, 5L);
         RuleEngine.runAll(one, at("2026-12-11", 9, 9).battery(10, false), rec, 6L);
-        check("battery below: re-arms after going back up", rec.fired.size() == 2, "fired " + rec.fired.size());
+        check("battery: fires again on the next arrival", rec.fired.size() == 2, "fired " + rec.fired.size());
 
-        // 2. battery above, the opposite rule
-        Rule above = batteryRule(Rule.BATTERY_ABOVE, 80);
+        // 2. the same condition, arriving from above
+        Rule fromAbove = batteryRule(Rule.BATTERY_BELOW, 80);
         Recorder rec2 = new Recorder();
-        List<Rule> two = new ArrayList<>(); two.add(above);
-        RuleEngine.runAll(two, at("2026-12-11", 9, 0).battery(50, true), rec2, 1L);
-        RuleEngine.runAll(two, at("2026-12-11", 9, 1).battery(81, true), rec2, 2L);
-        RuleEngine.runAll(two, at("2026-12-11", 9, 2).battery(99, true), rec2, 3L);
-        check("battery above: fires once when it passes 80%", rec2.fired.size() == 1, "fired " + rec2.fired.size());
-        RuleEngine.runAll(two, at("2026-12-11", 9, 3).battery(60, false), rec2, 4L);
-        RuleEngine.runAll(two, at("2026-12-11", 9, 4).battery(82, true), rec2, 5L);
-        check("battery above: fires again after dropping below", rec2.fired.size() == 2, "fired " + rec2.fired.size());
+        List<Rule> two = new ArrayList<>(); two.add(fromAbove);
+        RuleEngine.runAll(two, at("2026-12-11", 9, 0).battery(90, true), rec2, 1L);
+        RuleEngine.runAll(two, at("2026-12-11", 9, 1).battery(85, true), rec2, 2L);
+        check("battery: coming down towards 80 does not fire early", rec2.fired.isEmpty(), "fired " + rec2.fired.size());
+        RuleEngine.runAll(two, at("2026-12-11", 9, 2).battery(80, true), rec2, 3L);
+        check("battery: fires when it reaches 80 from above", rec2.fired.size() == 1, "fired " + rec2.fired.size());
+        RuleEngine.runAll(two, at("2026-12-11", 9, 3).battery(80, true), rec2, 4L);
+        check("battery: sitting on 80 does not fire twice", rec2.fired.size() == 1, "fired " + rec2.fired.size());
+        RuleEngine.runAll(two, at("2026-12-11", 9, 4).battery(60, false), rec2, 5L);
+        RuleEngine.runAll(two, at("2026-12-11", 9, 5).battery(80, false), rec2, 6L);
+        check("battery: fires again after moving away and coming back", rec2.fired.size() == 2, "fired " + rec2.fired.size());
 
         // 3. charger: the first reading only records state, then real changes fire
         Rule on = new Rule(); on.trigger = Rule.CHARGER_ON; on.action = Rule.SOUND;
@@ -148,15 +151,16 @@ public class RuleEngineTest {
         Recorder rec6 = new Recorder();
         rec6.error = "الصلاحية مش ممنوحة";
         List<Rule> six = new ArrayList<>(); six.add(revoked);
-        RuleEngine.runAll(six, atMs("2026-12-11", 9, 0, 99000L).battery(15, false), rec6, 99000L);
+        RuleEngine.runAll(six, atMs("2026-12-11", 9, 0, 99000L).battery(20, false), rec6, 99000L);
         check("revoked permission: the rule reports it instead of pretending it ran",
                 "الصلاحية مش ممنوحة".equals(revoked.lastError) && revoked.lastFiredAt == 0L,
                 "error '" + revoked.lastError + "' firedAt " + revoked.lastFiredAt);
         rec6.error = null;
-        RuleEngine.runAll(six, atMs("2026-12-11", 9, 1, 100000L).battery(14, false), rec6, 100000L);
+        RuleEngine.runAll(six, atMs("2026-12-11", 9, 1, 100000L).battery(21, false), rec6, 100000L);
+        RuleEngine.runAll(six, atMs("2026-12-11", 9, 1, 100000L).battery(20, false), rec6, 100000L);
         check("revoked permission: it waits a minute before retrying, then runs",
                 rec6.fired.size() == 1 && !revoked.lastError.isEmpty(), "fired " + rec6.fired.size());
-        RuleEngine.runAll(six, atMs("2026-12-11", 9, 2, 200000L).battery(14, false), rec6, 200000L);
+        RuleEngine.runAll(six, atMs("2026-12-11", 9, 2, 200000L).battery(20, false), rec6, 200000L);
         check("revoked permission: after it is granted the rule runs and clears the error",
                 rec6.fired.size() == 2 && revoked.lastError.isEmpty(), "fired " + rec6.fired.size() + " err '" + revoked.lastError + "'");
 

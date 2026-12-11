@@ -166,10 +166,10 @@ def main():
     out('battery before the cases: ' + ' '.join(
         l.strip() for l in shell('dumpsys battery').splitlines() if 'level' in l or 'scale' in l))
 
-    case('A below, established rule', 'battery_below', 20, [50, 21, 20, 19, 19, 25, 20], 'nnynnny', start_level=50)
-    case('B above, established rule', 'battery_above', 80, [50, 79, 80, 81, 81, 70, 80], 'nnynnny', start_level=50)
-    case('C his rule: above 100 while the phone is low', 'battery_above', 100, [38, 38, 50, 99, 100], 'nnnny', start_level=38)
-    case('D first reading already under the line', 'battery_below', 50, [10, 10, 60, 10], 'nnny', start_level=10)
+    case('A arriving from above: «توصل ٥٠٪»', 'battery_below', 50, [55, 51, 50, 50, 49, 51, 50], 'nnynnny', start_level=60)
+    case('B arriving from below: «توصل ٨٠٪»', 'battery_below', 80, [75, 79, 80, 80, 79, 80], 'nnynny', start_level=70)
+    case('C his case: «توصل ١٠٠٪»', 'battery_below', 100, [99, 100, 100, 99, 100], 'nynny', start_level=38)
+    case('D made while sitting on the number', 'battery_below', 50, [50, 50, 51, 50], 'nnny', start_level=50)
 
     out()
     if FAILS:

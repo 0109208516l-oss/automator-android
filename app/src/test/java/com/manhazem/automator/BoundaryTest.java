@@ -45,60 +45,60 @@ public class BoundaryTest {
     }
 
     public static int run() {
-        // ---- «توصل نسبة 50» ----
-        Rule below = rule(Rule.BATTERY_BELOW, 50);
-        check("below: the first reading at the threshold does not fire", !at(below, 50), "fired");
-        check("below: still at the threshold right after, still nothing", !at(below, 50), "fired");
-        check("below: back above the threshold does not fire", !at(below, 51), "fired");
-        check("below: one under the threshold fires", at(below, 49), "did not fire");
-        check("below: it does not fire twice for the same crossing", !at(below, 49), "fired again");
-        check("below: sitting at the threshold after firing does not fire again", !at(below, 50), "fired again");
-        check("below: above the threshold arms it again", !at(below, 51), "fired");
-        check("below: crossing down to the threshold fires again", at(below, 50), "did not fire");
+        // ---- «البطارية توصل 50»: arriving from above ----
+        Rule fromAbove = rule(Rule.BATTERY_BELOW, 50);
+        RuleEngine.prime(fromAbove, new RuleEngine.Snapshot().at(1L, "2026-12-11", 600).battery(60, false));
+        check("arriving from above: 55 does not fire", !at(fromAbove, 55), "fired");
+        check("arriving from above: 51 does not fire", !at(fromAbove, 51), "fired");
+        check("arriving from above: 50 fires", at(fromAbove, 50), "did not fire");
+        check("arriving from above: sitting on 50 does not fire twice", !at(fromAbove, 50), "fired again");
+        check("arriving from above: 49 does not fire", !at(fromAbove, 49), "fired");
+        check("arriving from above: back up to 50 fires again", at(fromAbove, 50), "did not fire");
 
-        Rule belowFar = rule(Rule.BATTERY_BELOW, 50);
-        check("below: far above the threshold never fires", !at(belowFar, 100), "fired");
-        check("below: far above again never fires", !at(belowFar, 100), "fired");
-        check("below: then dropping under it fires", at(belowFar, 10), "did not fire");
+        // ---- arriving from below ----
+        Rule fromBelow = rule(Rule.BATTERY_BELOW, 50);
+        RuleEngine.prime(fromBelow, new RuleEngine.Snapshot().at(1L, "2026-12-11", 600).battery(20, false));
+        check("arriving from below: 45 does not fire", !at(fromBelow, 45), "fired");
+        check("arriving from below: 50 fires", at(fromBelow, 50), "did not fire");
+        check("arriving from below: 51 does not fire", !at(fromBelow, 51), "fired");
 
-        Rule belowFirst = rule(Rule.BATTERY_BELOW, 50);
-        check("below: first reading already under the threshold does not fire", !at(belowFirst, 10), "fired");
-        check("below: still under it does not fire either", !at(belowFirst, 10), "fired");
-        check("below: only after it rises and drops again", fires(belowFirst, new int[]{60, 10}).equals("n y"),
-                fires(belowFirst, new int[]{60, 10}));
+        // ---- a full move away and back ----
+        Rule cycle = rule(Rule.BATTERY_BELOW, 50);
+        RuleEngine.prime(cycle, new RuleEngine.Snapshot().at(1L, "2026-12-11", 600).battery(80, false));
+        check("cycle 80 50 51 50: n y n y",
+                fires(cycle, new int[]{80, 50, 51, 50}).equals("n y n y"), fires(cycle, new int[]{80, 50, 51, 50}));
 
-        // ---- «ترجع فوق نسبة 50» ----
-        Rule above = rule(Rule.BATTERY_ABOVE, 50);
-        check("above: the first reading at the threshold does not fire", !at(above, 50), "fired");
-        check("above: still at the threshold, still nothing", !at(above, 50), "fired");
-        check("above: below the threshold does not fire", !at(above, 49), "fired");
-        check("above: one over the threshold fires", at(above, 51), "did not fire");
-        check("above: it does not fire twice for the same crossing", !at(above, 51), "fired again");
-        check("above: sitting at the threshold after firing does not fire again", !at(above, 50), "fired again");
-        check("above: below the threshold arms it again", !at(above, 49), "fired");
-        check("above: crossing up to the threshold fires again", at(above, 50), "did not fire");
+        // ---- his case: «توصل 100» fires when the phone reaches 100 ----
+        Rule full = rule(Rule.BATTERY_BELOW, 100);
+        RuleEngine.prime(full, new RuleEngine.Snapshot().at(1L, "2026-12-11", 600).battery(38, false));
+        check("توصل 100: 99 does not fire", !at(full, 99), "fired");
+        check("توصل 100: 100 fires", at(full, 100), "did not fire");
 
-        Rule aboveFar = rule(Rule.BATTERY_ABOVE, 50);
-        check("above: far below the threshold never fires", !at(aboveFar, 10), "fired");
-        check("above: far below again never fires", !at(aboveFar, 10), "fired");
-        check("above: then rising over it fires", at(aboveFar, 100), "did not fire");
+        // ---- «توصل 10» fires at 10 and not at 11 ----
+        Rule ten = rule(Rule.BATTERY_BELOW, 10);
+        RuleEngine.prime(ten, new RuleEngine.Snapshot().at(1L, "2026-12-11", 600).battery(30, false));
+        check("توصل 10: 11 does not fire", !at(ten, 11), "fired");
+        check("توصل 10: 10 fires", at(ten, 10), "did not fire");
 
-        // the exact rule he made: «ترجع فوق نسبة 100» while the phone sits at 38%
-        Rule his = rule(Rule.BATTERY_ABOVE, 100);
-        check("above 100: a phone at 38% does not fire", fires(his, new int[]{38, 38, 39, 38, 99}).equals("n n n n n"),
-                fires(his, new int[]{38, 38, 39, 38, 99}));
-        check("above 100: it fires only when it really reaches 100", at(his, 100), "did not fire");
+        // ---- the first reading a rule ever sees only records ----
+        Rule madeOnTheNumber = rule(Rule.BATTERY_BELOW, 50);
+        RuleEngine.prime(madeOnTheNumber, new RuleEngine.Snapshot().at(1L, "2026-12-11", 600).battery(50, false));
+        check("a rule made while already on the number does not fire", !at(madeOnTheNumber, 50), "fired");
+        check("and still not while it sits there", !at(madeOnTheNumber, 50), "fired");
+        check("it fires once it moves away and comes back",
+                fires(madeOnTheNumber, new int[]{51, 50}).equals("n y"), fires(madeOnTheNumber, new int[]{51, 50}));
 
-        Rule hisFirst = rule(Rule.BATTERY_ABOVE, 100);
-        check("above 100: a first reading at 100 does not fire", !at(hisFirst, 100), "fired");
-        check("above 100: then it has to fall and come back", fires(hisFirst, new int[]{40, 100}).equals("n y"),
-                fires(hisFirst, new int[]{40, 100}));
+        Rule madeAway = rule(Rule.BATTERY_BELOW, 50);
+        RuleEngine.prime(madeAway, new RuleEngine.Snapshot().at(1L, "2026-12-11", 600).battery(80, false));
+        check("a rule made away from the number fires on the real arrival", at(madeAway, 50), "did not fire");
 
-        // a full rise and fall for the "back above" rule
-        Rule cycle = rule(Rule.BATTERY_ABOVE, 80);
-        check("above: full cycle 79 80 81 79 80 81",
-                fires(cycle, new int[]{79, 80, 81, 79, 80, 81}).equals("n y n n y n"),
-                fires(cycle, new int[]{79, 80, 81, 79, 80, 81}));
+        // ---- the words ----
+        Rule shown = rule(Rule.BATTERY_BELOW, 100);
+        check("the card reads as a sentence with the number",
+                Rule.describeTrigger(shown).equals("لما البطارية توصل 100%"), Rule.describeTrigger(shown));
+        Rule oldAbove = rule(Rule.BATTERY_ABOVE, 99);
+        check("an old «فوق» rule reads the same way now",
+                Rule.describeTrigger(oldAbove).equals("لما البطارية توصل 99%"), Rule.describeTrigger(oldAbove));
 
         // ---- the reading a rule starts from: it must be the state now, not the next real event ----
         Rule chargerOn = rule(Rule.CHARGER_ON, 0);
@@ -119,8 +119,8 @@ public class BoundaryTest {
         RuleEngine.prime(madeWhileLow, new RuleEngine.Snapshot().at(1L, "2026-12-11", 600).battery(10, false));
         check("below: a rule made while already low does not fire straight away", !at(madeWhileLow, 10), "fired");
         check("below: and it is still quiet while it stays low", !at(madeWhileLow, 10), "fired");
-        check("below: it fires when it comes back down after rising", fires(madeWhileLow, new int[]{30, 10}).equals("n y"),
-                fires(madeWhileLow, new int[]{30, 10}));
+        check("below: it fires when it comes back to the number", fires(madeWhileLow, new int[]{30, 20}).equals("n y"),
+                fires(madeWhileLow, new int[]{30, 20}));
 
         Rule madeWhileHigh = rule(Rule.BATTERY_BELOW, 20);
         RuleEngine.prime(madeWhileHigh, new RuleEngine.Snapshot().at(1L, "2026-12-11", 600).battery(50, false));
@@ -140,12 +140,10 @@ public class BoundaryTest {
 
         // ---- the words on the dropdown and on the card ----
         Rule below20 = rule(Rule.BATTERY_BELOW, 20);
-        check("the card says the level and «أو أقل»",
-                Rule.describeTrigger(below20).contains("أو أقل"), Rule.describeTrigger(below20));
-        check("the card says the level and «أو أكتر»",
-                Rule.describeTrigger(at100).contains("أو أكتر"), Rule.describeTrigger(at100));
+        check("the card says the level in his words",
+                Rule.describeTrigger(below20).equals("لما البطارية توصل 20%"), Rule.describeTrigger(below20));
         check("the card for his rule reads as a sentence",
-                Rule.describeTrigger(at100).equals("البطارية وصلت لـ 100% أو أكتر"), Rule.describeTrigger(at100));
+                Rule.describeTrigger(at100).equals("لما البطارية توصل 100%"), Rule.describeTrigger(at100));
 
         System.out.println();
         System.out.println("passed " + passed + ", failed " + failed);

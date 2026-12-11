@@ -181,21 +181,10 @@ def main():
     time.sleep(0.6)
     shot('form-3-charger-vibrate.png')
 
-    print('== the two battery choices, as he sees them in the dropdown ==')
-    choose_from_spinner(0, 'مكالمة فايتة من رقم')     # back to a condition that has no other fields
-    spinners = [n for n in nodes() if n['cls'].endswith('Spinner')]
-    if spinners:
-        x, y = spinners[0]['center']
-        shell('input tap %d %d' % (x, y))
-        time.sleep(1.2)
-        shot('form-5-battery-choices.png')
-        shell('input keyevent 4')
-        time.sleep(0.6)
-
-    print('== a saved rule: «البطارية وصلت لـ ١٠٠٪ أو أكتر» ==')
+    print('== a saved rule: «البطارية توصل ١٠٠٪ → يتصل» ==')
     if not form_is_open():
         open_form()
-    choose_from_spinner(0, 'البطارية وصلت لـ')
+    choose_from_spinner(0, 'البطارية توصل نسبة')
     fields = [n for n in nodes() if n['cls'].endswith('EditText')]
     if fields:
         x, y = fields[0]['center']
@@ -205,11 +194,21 @@ def main():
             shell('input keyevent 67')
         shell('input text 100')
         shell('input keyevent 111')
-        time.sleep(0.5)
-    choose_from_spinner(1, 'يهتز')
-    tap_text('احفظ', label='save the at-or-more 100 rule')
+        time.sleep(0.8)
+    shot('form-5-sentence-while-filling.png')
+    choose_from_spinner(1, 'يبعت رسالة')
+    fields = [n for n in nodes() if n['cls'].endswith('EditText')]
+    if len(fields) >= 2:
+        x, y = fields[1]['center']
+        shell('input tap %d %d' % (x, y))
+        time.sleep(0.4)
+        shell('input text 01001234567')
+        shell('input keyevent 111')
+        time.sleep(0.6)
+    shot('form-6-sentence-with-the-number.png')
+    tap_text('احفظ', label='save the «توصل 100» rule')
     time.sleep(2.0)
-    shot('form-6-card-at-or-more-100.png')
+    shot('form-7-card-to-100.png')
 
     print('== form: a rule that can never work is refused ==')
     choose_from_spinner(0, 'البطارية ترجع فوق نسبة')
