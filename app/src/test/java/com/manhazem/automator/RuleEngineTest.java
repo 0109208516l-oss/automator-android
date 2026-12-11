@@ -40,7 +40,7 @@ public class RuleEngineTest {
         public String run(Rule rule) { fired.add(rule); return error; }
     }
 
-    public static void main(String[] args) {
+    public static int run() {
         // 1. battery below: once per crossing, and it re-arms above the threshold
         Rule below = batteryRule(Rule.BATTERY_BELOW, 10);
         Recorder rec = new Recorder();
@@ -278,6 +278,10 @@ public class RuleEngineTest {
 
         System.out.println();
         System.out.println("passed " + passed + ", failed " + failed);
-        if (failed > 0) System.exit(1);
+        return failed;
+    }
+
+    public static void main(String[] args) {
+        System.exit(run() == 0 ? 0 : 1);
     }
 }

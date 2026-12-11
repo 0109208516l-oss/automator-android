@@ -47,8 +47,13 @@ public class MainActivity extends Activity {
             Rule.BATTERY_BELOW, Rule.BATTERY_ABOVE, Rule.CHARGER_ON,
             Rule.CHARGER_OFF, Rule.MISSED_CALL, Rule.TIME
     };
-    private static final String[] ACTION_LABELS = {"يتصل برقم", "يبعت رسالة", "يعمل صوت", "يهتز"};
-    private static final String[] ACTIONS = {Rule.CALL, Rule.SMS, Rule.SOUND, Rule.VIBRATE};
+    private static final String[] ACTION_LABELS = {"يتصل برقم", "يبعت رسالة", "يعمل صوت", "يهتز", "يشغّل مقطع"};
+    private static final String[] ACTIONS = {Rule.CALL, Rule.SMS, Rule.SOUND, Rule.VIBRATE, Rule.CLIP};
+
+    private static final int PICK_CLIP = 4242;
+    private String pickedClipUri = "";
+    private String pickedClipName = "";
+    private Button clipBtnRef;
 
     private RuleStore store;
     private LinearLayout rulesBox;
@@ -200,6 +205,8 @@ public class MainActivity extends Activity {
 
     private void editRule(final Rule existing) {
         final Rule r = existing == null ? new Rule() : existing;
+        pickedClipUri = r.clipUri == null ? "" : r.clipUri;
+        pickedClipName = r.clipName == null ? "" : r.clipName;
 
         LinearLayout box = column();
         box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -283,6 +290,29 @@ public class MainActivity extends Activity {
         box.addView(label("نص الرسالة"));
         final EditText msg = field(box, "", r.text, InputType.TYPE_CLASS_TEXT);
 
+        // his own sound file: the system picker, and the app keeps read access across reboots
+        final LinearLayout clipRow = column();
+        clipRow.addView(label("المقطع"));
+        final Button clipBtn = new Button(this);
+        clipBtnRef = clipBtn;
+        clipBtn.setAllCaps(false);
+        clipBtn.setText(pickedClipName.isEmpty() ? "اختار مقطع من التليفون" : "المقطع: " + pickedClipName);
+        clipBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                pick.addCategory(Intent.CATEGORY_OPENABLE);
+                pick.setType("audio/*");
+                pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                try {
+                    startActivityForResult(pick, PICK_CLIP);
+                } catch (Throwable t) {
+                    Toast.makeText(MainActivity.this, "مفيش تطبيق بيفتح الملفات", Toast.LENGTH_LONG).show();
+                }
+            }
+        });
+        clipRow.addView(clipBtn);
+        box.addView(clipRow);
+
         final Runnable sync = new Runnable() {
             @Override public void run() {
                 String t = TRIGGERS[trigger.getSelectedItemPosition()];
@@ -293,6 +323,7 @@ public class MainActivity extends Activity {
                 target.setVisibility(Rule.CALL.equals(a) || Rule.SMS.equals(a) ? View.VISIBLE : View.GONE);
                 msg.setVisibility(Rule.SMS.equals(a) ? View.VISIBLE : View.GONE);
                 simBox.setVisibility(Rule.CALL.equals(a) || Rule.SMS.equals(a) ? View.VISIBLE : View.GONE);
+                clipRow.setVisibility(Rule.CLIP.equals(a) ? View.VISIBLE : View.GONE);
             }
         };
         android.widget.AdapterView.OnItemSelectedListener sel = new android.widget.AdapterView.OnItemSelectedListener() {
@@ -320,6 +351,10 @@ public class MainActivity extends Activity {
                             Toast.makeText(MainActivity.this, "اكتب نسبة من 1 لـ 100", Toast.LENGTH_LONG).show();
                             return;
                         }
+                        if (Rule.CLIP.equals(a) && !Clip.hasClip(pickedClipUri.isEmpty() ? null : ruleWithClip(pickedClipUri))) {
+                            Toast.makeText(MainActivity.this, "اختار مقطع الأول", Toast.LENGTH_LONG).show();
+                            return;
+                        }
                         if ((Rule.CALL.equals(a) || Rule.SMS.equals(a)) && RuleEngine.digits(target.getText().toString()).isEmpty()) {
                             Toast.makeText(MainActivity.this, "اكتب الرقم اللي هيترن عليه أو يتبعتله", Toast.LENGTH_LONG).show();
                             return;
@@ -333,6 +368,8 @@ public class MainActivity extends Activity {
                         r.action = a;
                         r.target = target.getText().toString().trim();
                         r.text = msg.getText().toString();
+                        r.clipUri = pickedClipUri;
+                        r.clipName = pickedClipName;
                         if (RuleEngine.showSimChoice(simCount) && (Rule.CALL.equals(a) || Rule.SMS.equals(a))) {
                             int picked = simGroup.getCheckedRadioButtonId() - 2000;
                             if (picked < 0 || picked >= simCount) picked = 0;
@@ -353,6 +390,44 @@ public class MainActivity extends Activity {
                 })
                 .setNegativeButton("إلغاء", null)
                 .show();
+    }
+
+    /** Small helper so the save check can ask the same question the player asks. */
+    private Rule ruleWithClip(String uri) {
+        Rule r = new Rule();
+        r.clipUri = uri;
+        return r;
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != PICK_CLIP || resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        try {
+            // this is what keeps the file readable tomorrow, and after a reboot
+            getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (Throwable ignored) {
+        }
+        pickedClipUri = uri.toString();
+        pickedClipName = nameOf(uri);
+        if (clipBtnRef != null) {
+            clipBtnRef.setText(pickedClipName.isEmpty() ? "المقطع متختار" : "المقطع: " + pickedClipName);
+        }
+    }
+
+    private String nameOf(Uri uri) {
+        try (android.database.Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int i = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                if (i >= 0) {
+                    String n = c.getString(i);
+                    if (n != null) return n;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        String last = uri.getLastPathSegment();
+        return last == null ? "" : last;
     }
 
     // ---------- watching ----------

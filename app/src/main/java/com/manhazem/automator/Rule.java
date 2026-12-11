@@ -18,6 +18,7 @@ public class Rule {
     public static final String SMS = "sms";
     public static final String SOUND = "sound";
     public static final String VIBRATE = "vibrate";
+    public static final String CLIP = "clip";     // play a sound file he picked
 
     public String id = UUID.randomUUID().toString();
     public boolean enabled = true;
@@ -33,6 +34,8 @@ public class Rule {
     public int subId = -1;            // SIM to use for call/sms: -1 = the phone's own default
     public String simName = "";       // what we showed him for that SIM, e.g. «الشريحة ٢»
     public String simCarrier = "";    // carrier name, only for the small line under it
+    public String clipUri = "";       // the sound file he picked (content:// from the system picker)
+    public String clipName = "";      // its name, so the card and the error can say which file
 
     // live state, saved with the rule so a reboot does not repeat an old firing
     public boolean armed = true;
@@ -61,6 +64,8 @@ public class Rule {
         o.put("subId", subId);
         o.put("simName", simName);
         o.put("simCarrier", simCarrier);
+        o.put("clipUri", clipUri);
+        o.put("clipName", clipName);
         o.put("armed", armed);
         o.put("lastBattery", lastBattery);
         o.put("lastCharging", lastCharging);
@@ -89,6 +94,8 @@ public class Rule {
         r.subId = o.optInt("subId", -1);
         r.simName = o.optString("simName", "");
         r.simCarrier = o.optString("simCarrier", "");
+        r.clipUri = o.optString("clipUri", "");
+        r.clipName = o.optString("clipName", "");
         r.armed = o.optBoolean("armed", true);
         r.lastBattery = o.optInt("lastBattery", -1);
         r.lastCharging = o.optBoolean("lastCharging", false);
@@ -129,6 +136,7 @@ public class Rule {
             case SMS: return "يبعت رسالة لـ " + r.target + simSuffix(r);
             case SOUND: return "يعمل صوت عالي";
             case VIBRATE: return "يهتز";
+            case CLIP: return "يشغّل مقطع" + (r.clipName == null || r.clipName.isEmpty() ? "" : " («" + r.clipName + "»)");
             default: return r.action;
         }
     }

@@ -21,6 +21,9 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v3
 
+      - name: Make the wrapper runnable
+        run: chmod +x gradlew
+
       - name: Unit tests on a plain JVM
         run: ./gradlew --no-daemon testDebugUnitTest
 

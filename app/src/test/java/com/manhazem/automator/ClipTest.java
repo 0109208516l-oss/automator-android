@@ -1,0 +1,109 @@
+package com.manhazem.automator;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Plain-JVM tests for the "play his own clip" decisions. No Android, no device. */
+public class ClipTest {
+
+    static int passed = 0;
+    static int failed = 0;
+
+    static void check(String name, boolean ok, String detail) {
+        if (ok) { passed++; System.out.println("PASS " + name); }
+        else { failed++; System.out.println("FAIL " + name + "  " + detail); }
+    }
+
+    static class Recorder implements RuleEngine.Executor {
+        final List<Rule> fired = new ArrayList<>();
+        String answer = null;
+        public String run(Rule rule) { fired.add(rule); return answer; }
+    }
+
+    static Rule clipRule(String uri, String name) {
+        Rule r = new Rule();
+        r.trigger = Rule.BATTERY_BELOW;
+        r.pct = 10;
+        r.action = Rule.CLIP;
+        r.clipUri = uri;
+        r.clipName = name;
+        return r;
+    }
+
+    static RuleEngine.Snapshot lowBattery() {
+        return new RuleEngine.Snapshot().at(1000L, "2026-12-11", 9 * 60).battery(10, false);
+    }
+
+    public static int run() {
+        // 1. the clip he picked is the one handed to the player
+        Rule withClip = clipRule("content://media/external/audio/media/42", "نغمة.mp3");
+        Recorder rec = new Recorder();
+        RuleEngine.runAll(new ArrayList<Rule>(java.util.Arrays.asList(withClip)), lowBattery(), rec, 1000L);
+        check("the chosen clip is what gets played",
+                rec.fired.size() == 1
+                        && "content://media/external/audio/media/42".equals(rec.fired.get(0).clipUri)
+                        && "نغمة.mp3".equals(rec.fired.get(0).clipName),
+                rec.fired.isEmpty() ? "nothing fired" : ("uri " + rec.fired.get(0).clipUri));
+
+        // 2. a long file is capped, a short one plays its own length
+        check("a long clip is capped at a minute", Clip.playMs(300000L) == Clip.MAX_MS, "" + Clip.playMs(300000L));
+        check("a short clip plays its own length", Clip.playMs(5000L) == 5000L, "" + Clip.playMs(5000L));
+        check("an unknown length falls back to the cap",
+                Clip.playMs(0L) == Clip.MAX_MS && Clip.playMs(-1L) == Clip.MAX_MS, "" + Clip.playMs(-1L));
+
+        // 3. the volume goes to the top while it plays, and comes back to what he had
+        Clip.VolumeSteps vol = new Clip.VolumeSteps();
+        vol.raise(3, 15);
+        check("volume goes to the top", vol.applied == 15 && vol.saved == 3, "applied " + vol.applied + " saved " + vol.saved);
+        vol.raise(15, 15);          // a second clip starting while the first plays
+        check("a second clip keeps the original volume to restore", vol.saved == 3 && vol.applied == 15,
+                "applied " + vol.applied + " saved " + vol.saved);
+        vol.restore();
+        check("volume goes back to what he had", vol.applied == 3 && !vol.touched(), "applied " + vol.applied);
+        Clip.VolumeSteps untouched = new Clip.VolumeSteps();
+        untouched.restore();
+        check("restoring an untouched volume changes nothing", untouched.applied == -1 && !untouched.touched(),
+                "applied " + untouched.applied);
+
+        // 4. a file that was deleted or moved says so, instead of failing silently
+        Rule gone = clipRule("content://media/external/audio/media/42", "نغمة.mp3");
+        Recorder missing = new Recorder();
+        missing.answer = Clip.missingMessage(gone);
+        RuleEngine.runAll(new ArrayList<Rule>(java.util.Arrays.asList(gone)), lowBattery(), missing, 2000L);
+        check("a missing clip is reported on the rule",
+                gone.lastError != null && gone.lastError.contains("مش موجود") && gone.lastError.contains("نغمة.mp3"),
+                "error " + gone.lastError);
+        check("a missing clip does not crash the loop", missing.fired.size() == 1, "fired " + missing.fired.size());
+        Rule unnamed = clipRule("content://media/external/audio/media/42", "");
+        check("a missing clip with no name still reads plainly",
+                Clip.missingMessage(unnamed).contains("المقطع اللي اخترته"), Clip.missingMessage(unnamed));
+
+        // 5. what counts as a chosen clip
+        check("no clip means no clip",
+                !Clip.hasClip(null) && !Clip.hasClip(new Rule()) && Clip.hasClip(withClip), "hasClip");
+        check("the picker's uri is recognised",
+                Clip.looksLikeAPick("content://x/y") && Clip.looksLikeAPick("file:///sdcard/a.mp3")
+                        && !Clip.looksLikeAPick("https://example.com/a.mp3") && !Clip.looksLikeAPick(""), "looksLikeAPick");
+
+        // 6. the clip survives a save and a reload, and the card says which clip
+        Rule back = null;
+        try { back = Rule.fromJson(withClip.toJson()); } catch (Exception e) { back = null; }
+        check("the clip survives a save and a reload",
+                back != null && "content://media/external/audio/media/42".equals(back.clipUri)
+                        && "نغمة.mp3".equals(back.clipName),
+                back == null ? "null" : ("uri " + back.clipUri));
+        check("the rule card says which clip it plays",
+                Rule.describeAction(withClip).contains("نغمة.mp3"), Rule.describeAction(withClip));
+        check("the loud sound action is still its own thing",
+                "يعمل صوت عالي".equals(Rule.describeAction(new Rule() {{ action = Rule.SOUND; }})),
+                Rule.describeAction(new Rule() {{ action = Rule.SOUND; }}));
+
+        System.out.println();
+        System.out.println("passed " + passed + ", failed " + failed);
+        return failed;
+    }
+
+    public static void main(String[] args) {
+        System.exit(run() == 0 ? 0 : 1);
+    }
+}

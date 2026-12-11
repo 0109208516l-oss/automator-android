@@ -2,6 +2,9 @@ package com.manhazem.automator;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.AssetFileDescriptor;
+import android.media.AudioAttributes;
+import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Bundle;
 import android.telecom.PhoneAccountHandle;
@@ -33,6 +36,8 @@ public class Actions {
                     return sound(ctx);
                 case Rule.VIBRATE:
                     return vibrate(ctx);
+                case Rule.CLIP:
+                    return clip(ctx, rule);
                 default:
                     return "حركة مش معروفة";
             }
@@ -112,6 +117,89 @@ public class Actions {
         }
         sm.sendTextMessage(digits, null, text, null, null);
         return null;
+    }
+
+    // one clip at a time: starting another one stops the first
+    private static MediaPlayer currentClip;
+    private static final Clip.VolumeSteps volume = new Clip.VolumeSteps();
+
+    private static String clip(Context ctx, Rule rule) {
+        if (!Clip.hasClip(rule)) return "مفيش مقطع متختار";
+        stopClip();
+
+        AssetFileDescriptor afd;
+        try {
+            afd = ctx.getContentResolver().openAssetFileDescriptor(Uri.parse(rule.clipUri), "r");
+        } catch (Throwable t) {
+            afd = null;                       // deleted, moved, or the permission was taken away
+        }
+        if (afd == null) return Clip.missingMessage(rule);
+
+        final AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+        try {
+            final MediaPlayer mp = new MediaPlayer();
+            mp.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build());
+            mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+            try { afd.close(); } catch (Throwable ignored) { }
+            mp.prepare();
+
+            if (am != null) {
+                // full volume on the media stream, even when the phone is on silent or vibrate
+                volume.raise(am.getStreamVolume(AudioManager.STREAM_MUSIC),
+                        am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, volume.applied, 0);
+            }
+
+            mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+                @Override public void onCompletion(MediaPlayer m) { finishClip(m, am); }
+            });
+            mp.setOnErrorListener(new MediaPlayer.OnErrorListener() {
+                @Override public boolean onError(MediaPlayer m, int what, int extra) {
+                    finishClip(m, am);
+                    return true;
+                }
+            });
+            mp.start();
+            currentClip = mp;
+
+            final MediaPlayer capped = mp;
+            new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (currentClip == capped) finishClip(capped, am);
+                }
+            }, Clip.playMs(mp.getDuration()));
+            return null;
+        } catch (Throwable t) {
+            if (am != null) restoreVolume(am);
+            return "مش عارف يشغّل المقطع";
+        }
+    }
+
+    private static void finishClip(MediaPlayer mp, AudioManager am) {
+        try { mp.stop(); } catch (Throwable ignored) { }
+        try { mp.release(); } catch (Throwable ignored) { }
+        if (currentClip == mp) {
+            currentClip = null;
+            if (am != null) restoreVolume(am);
+        }
+    }
+
+    private static void stopClip() {
+        MediaPlayer mp = currentClip;
+        currentClip = null;
+        if (mp != null) {
+            try { mp.stop(); } catch (Throwable ignored) { }
+            try { mp.release(); } catch (Throwable ignored) { }
+        }
+    }
+
+    private static void restoreVolume(AudioManager am) {
+        if (!volume.touched()) return;
+        volume.restore();
+        try { am.setStreamVolume(AudioManager.STREAM_MUSIC, volume.applied, 0); } catch (Throwable ignored) { }
     }
 
     private static String sound(Context ctx) {

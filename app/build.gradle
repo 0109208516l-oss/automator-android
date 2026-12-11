@@ -29,6 +29,12 @@ android {
     testOptions {
         animationsDisabled = true
         unitTests.returnDefaultValues = true
+        unitTests.all {
+            testLogging {
+                events "passed", "failed", "skipped"
+                showStandardStreams = true
+            }
+        }
     }
 
     lint {
@@ -38,6 +44,7 @@ android {
 
 dependencies {
     testImplementation 'org.json:json:20240303'
+    testImplementation 'junit:junit:4.13.2'
 
     androidTestImplementation 'androidx.test.ext:junit:1.1.5'
     androidTestImplementation 'androidx.test:core:1.5.0'
