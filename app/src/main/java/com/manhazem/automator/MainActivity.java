@@ -1,0 +1,547 @@
+package com.manhazem.automator;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.TimePickerDialog;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Spinner;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.TimePicker;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** One screen: his rules, a switch on each, and a form to add another. Arabic, right to left. */
+public class MainActivity extends Activity {
+
+    private static final int INK = 0xFF14201C;
+    private static final int MUTED = 0xFF5C6B66;
+    private static final int CARD = 0xFFF4F6F5;
+    private static final int ACCENT = 0xFF1B3A31;
+
+    private static final String[] TRIGGER_LABELS = {
+            "البطارية توصل نسبة", "البطارية ترجع فوق نسبة", "الشاحن يتوصل",
+            "الشاحن يتفصل", "مكالمة فايتة من رقم", "وقت معين"
+    };
+    private static final String[] TRIGGERS = {
+            Rule.BATTERY_BELOW, Rule.BATTERY_ABOVE, Rule.CHARGER_ON,
+            Rule.CHARGER_OFF, Rule.MISSED_CALL, Rule.TIME
+    };
+    private static final String[] ACTION_LABELS = {"يتصل برقم", "يبعت رسالة", "يعمل صوت", "يهتز"};
+    private static final String[] ACTIONS = {Rule.CALL, Rule.SMS, Rule.SOUND, Rule.VIBRATE};
+
+    private RuleStore store;
+    private LinearLayout rulesBox;
+    private Button watchBtn;
+    private LinearLayout permsBox;
+
+    @Override protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        store = new RuleStore(this);
+        setContentView(buildScreen());
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        refresh();
+    }
+
+    // ---------- screen ----------
+
+    private View buildScreen() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(Color.WHITE);
+        LinearLayout root = column();
+        root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        root.setPadding(dp(16), dp(18), dp(16), dp(26));
+        scroll.addView(root);
+
+        root.addView(text("مهام الموبايل", 20, INK, Typeface.BOLD));
+
+        // top line: the add button, big, with the tiny monitor switch beside it
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(0, dp(12), 0, dp(2));
+
+        Button add = new Button(this);
+        add.setText("إضافة قاعدة");
+        add.setAllCaps(false);
+        add.setTextSize(19);
+        add.setBackgroundColor(ACCENT);
+        add.setTextColor(Color.WHITE);
+        add.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { editRule(null); }
+        });
+        top.addView(add, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        watchBtn = new Button(this);
+        watchBtn.setAllCaps(false);
+        watchBtn.setTextSize(11);
+        watchBtn.setMinHeight(0);
+        watchBtn.setMinimumHeight(0);
+        watchBtn.setMinWidth(0);
+        watchBtn.setMinimumWidth(0);
+        watchBtn.setPadding(dp(8), 0, dp(8), 0);
+        watchBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { toggleWatch(); }
+        });
+        LinearLayout.LayoutParams watchLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        watchLp.setMarginStart(dp(8));
+        top.addView(watchBtn, watchLp);
+
+        root.addView(top);
+
+        // one button per permission, named by what it lets a rule do
+        permsBox = column();
+        permsBox.setPadding(0, dp(10), 0, 0);
+        root.addView(permsBox);
+
+        // his rules
+        rulesBox = column();
+        rulesBox.setPadding(0, dp(14), 0, 0);
+        root.addView(rulesBox);
+
+        return scroll;
+    }
+
+    private void refresh() {
+        boolean on = store.watchOn();
+        watchBtn.setText(on ? "المراقبة: شغالة" : "المراقبة: واقفة");
+        rulesBox.removeAllViews();
+        List<Rule> rules = store.load();
+        if (rules.isEmpty()) {
+            TextView empty = text("لسه مفيش قواعد. دوس «إضافة قاعدة» فوق.", 14, MUTED, Typeface.NORMAL);
+            empty.setPadding(0, dp(4), 0, dp(4));
+            rulesBox.addView(empty);
+        }
+        for (final Rule r : rules) rulesBox.addView(ruleRow(r));
+        buildPermissions();
+    }
+
+    private View ruleRow(final Rule r) {
+        LinearLayout row = card();
+        row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        TextView d = text((r.title == null || r.title.isEmpty() ? r.describe() : r.title), 15, INK, Typeface.BOLD);
+        row.addView(d);
+        TextView e = text(r.describe(), 13, MUTED, Typeface.NORMAL);
+        row.addView(e);
+        if (r.lastError != null && !r.lastError.isEmpty()) {
+            TextView err = text("آخر مرة: " + r.lastError, 12, 0xFFB3261E, Typeface.NORMAL);
+            row.addView(err);
+        }
+        LinearLayout controls = new LinearLayout(this);
+        controls.setOrientation(LinearLayout.HORIZONTAL);
+        controls.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        Switch sw = new Switch(this);
+        sw.setChecked(r.enabled);
+        sw.setText(r.enabled ? "شغالة" : "واقفة");
+        sw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
+                r.enabled = checked;
+                store.put(r);
+                refresh();
+            }
+        });
+        controls.addView(sw);
+        Button edit = new Button(this);
+        edit.setText("تعديل");
+        edit.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { editRule(r); }
+        });
+        controls.addView(edit);
+        Button del = new Button(this);
+        del.setText("حذف");
+        del.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { confirmDelete(r); }
+        });
+        controls.addView(del);
+        row.addView(controls);
+        return row;
+    }
+
+    private void confirmDelete(final Rule r) {
+        new AlertDialog.Builder(this)
+                .setTitle("تمسح القاعدة؟")
+                .setMessage(r.describe())
+                .setPositiveButton("امسح", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        store.delete(r.id);
+                        refresh();
+                    }
+                })
+                .setNegativeButton("لا", null)
+                .show();
+    }
+
+    // ---------- the rule form ----------
+
+    private void editRule(final Rule existing) {
+        final Rule r = existing == null ? new Rule() : existing;
+
+        LinearLayout box = column();
+        box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        box.setPadding(dp(16), dp(8), dp(16), dp(8));
+
+        final EditText name = field(box, "اسم القاعدة (اختياري)", r.title, InputType.TYPE_CLASS_TEXT);
+
+        box.addView(label("لما يحصل إيه؟"));
+        final Spinner trigger = new Spinner(this);
+        trigger.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, TRIGGER_LABELS));
+        trigger.setSelection(indexOf(TRIGGERS, r.trigger));
+        box.addView(trigger);
+
+        box.addView(label("نسبة البطارية"));
+        final EditText pct = field(box, "", String.valueOf(r.pct), InputType.TYPE_CLASS_NUMBER);
+
+        box.addView(label("الرقم (للمكالمة الفايتة)"));
+        final EditText number = field(box, "", r.number, InputType.TYPE_CLASS_PHONE);
+
+        final LinearLayout timeRow = column();
+        final Button timeBtn = new Button(this);
+        timeBtn.setText("الساعة " + String.format("%02d:%02d", r.minuteOfDay / 60, r.minuteOfDay % 60));
+        final int[] picked = {r.minuteOfDay};
+        timeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                new TimePickerDialog(MainActivity.this, new TimePickerDialog.OnTimeSetListener() {
+                    @Override public void onTimeSet(TimePicker view, int hour, int minute) {
+                        picked[0] = hour * 60 + minute;
+                        timeBtn.setText("الساعة " + String.format("%02d:%02d", hour, minute));
+                    }
+                }, picked[0] / 60, picked[0] % 60, true).show();
+            }
+        });
+        timeRow.addView(label("الوقت"));
+        timeRow.addView(timeBtn);
+        final CheckBox daily = new CheckBox(this);
+        daily.setText("كل يوم");
+        daily.setChecked(r.daily);
+        timeRow.addView(daily);
+        box.addView(timeRow);
+
+        box.addView(label("اعمل إيه؟"));
+        final Spinner action = new Spinner(this);
+        action.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, ACTION_LABELS));
+        action.setSelection(indexOf(ACTIONS, r.action));
+        box.addView(action);
+
+        box.addView(label("رقم يتصل بيه أو يبعتله"));
+        final EditText target = field(box, "", r.target, InputType.TYPE_CLASS_PHONE);
+
+        // SIM choice: only when the phone really has more than one, and only for call or sms
+        final java.util.List<Sims.Info> sims = Sims.active(this);
+        final int simCount = sims == null ? 0 : sims.size();
+        final LinearLayout simBox = column();
+        final android.widget.RadioGroup simGroup = new android.widget.RadioGroup(this);
+        simGroup.setOrientation(LinearLayout.VERTICAL);
+        if (RuleEngine.showSimChoice(simCount)) {
+            simBox.addView(label("الشريحة"));
+            int checkedId = 2000;
+            for (int i = 0; i < simCount; i++) {
+                Sims.Info info = sims.get(i);
+                String simLabel = RuleEngine.simLabel(i);
+                android.widget.RadioButton rb = new android.widget.RadioButton(this);
+                rb.setId(2000 + i);
+                rb.setText(info.isDefault ? simLabel + " — الافتراضية" : simLabel);
+                rb.setTextSize(15);
+                boolean isPicked = r.subId >= 0 ? info.subId == r.subId : info.isDefault;
+                if (isPicked) checkedId = rb.getId();
+                simGroup.addView(rb);
+                if (info.carrier != null && !info.carrier.isEmpty()) {
+                    TextView c = text(info.carrier, 12, MUTED, Typeface.NORMAL);
+                    c.setPadding(dp(34), 0, 0, dp(4));
+                    simGroup.addView(c);
+                }
+            }
+            simGroup.check(checkedId);
+            simBox.addView(simGroup);
+            box.addView(simBox);
+        }
+
+        box.addView(label("نص الرسالة"));
+        final EditText msg = field(box, "", r.text, InputType.TYPE_CLASS_TEXT);
+
+        final Runnable sync = new Runnable() {
+            @Override public void run() {
+                String t = TRIGGERS[trigger.getSelectedItemPosition()];
+                pct.setVisibility(Rule.BATTERY_BELOW.equals(t) || Rule.BATTERY_ABOVE.equals(t) ? View.VISIBLE : View.GONE);
+                number.setVisibility(Rule.MISSED_CALL.equals(t) ? View.VISIBLE : View.GONE);
+                timeRow.setVisibility(Rule.TIME.equals(t) ? View.VISIBLE : View.GONE);
+                String a = ACTIONS[action.getSelectedItemPosition()];
+                target.setVisibility(Rule.CALL.equals(a) || Rule.SMS.equals(a) ? View.VISIBLE : View.GONE);
+                msg.setVisibility(Rule.SMS.equals(a) ? View.VISIBLE : View.GONE);
+                simBox.setVisibility(Rule.CALL.equals(a) || Rule.SMS.equals(a) ? View.VISIBLE : View.GONE);
+            }
+        };
+        android.widget.AdapterView.OnItemSelectedListener sel = new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> p, View v, int pos, long id) { sync.run(); }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> p) { }
+        };
+        trigger.setOnItemSelectedListener(sel);
+        action.setOnItemSelectedListener(sel);
+        sync.run();
+
+        ScrollView sc = new ScrollView(this);
+        sc.addView(box);
+
+        new AlertDialog.Builder(this)
+                .setTitle(existing == null ? "قاعدة جديدة" : "تعديل القاعدة")
+                .setView(sc)
+                .setPositiveButton("احفظ", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        String t = TRIGGERS[trigger.getSelectedItemPosition()];
+                        String a = ACTIONS[action.getSelectedItemPosition()];
+                        String pctText = pct.getText().toString().trim();
+                        int value = 10;
+                        try { value = Integer.parseInt(RuleEngine.digits(pctText)); } catch (Throwable ignored) { }
+                        if ((Rule.BATTERY_BELOW.equals(t) || Rule.BATTERY_ABOVE.equals(t)) && (value < 1 || value > 100)) {
+                            Toast.makeText(MainActivity.this, "اكتب نسبة من 1 لـ 100", Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        if ((Rule.CALL.equals(a) || Rule.SMS.equals(a)) && RuleEngine.digits(target.getText().toString()).isEmpty()) {
+                            Toast.makeText(MainActivity.this, "اكتب الرقم اللي هيترن عليه أو يتبعتله", Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        r.title = name.getText().toString().trim();
+                        r.trigger = t;
+                        r.pct = value;
+                        r.number = number.getText().toString().trim();
+                        r.minuteOfDay = picked[0];
+                        r.daily = daily.isChecked();
+                        r.action = a;
+                        r.target = target.getText().toString().trim();
+                        r.text = msg.getText().toString();
+                        if (RuleEngine.showSimChoice(simCount) && (Rule.CALL.equals(a) || Rule.SMS.equals(a))) {
+                            int picked = simGroup.getCheckedRadioButtonId() - 2000;
+                            if (picked < 0 || picked >= simCount) picked = 0;
+                            Sims.Info info = sims.get(picked);
+                            r.subId = info.subId;
+                            r.simName = RuleEngine.simLabel(picked);
+                            r.simCarrier = info.carrier == null ? "" : info.carrier;
+                        } else {
+                            r.subId = -1;          // one SIM or none: the phone's own default
+                            r.simName = "";
+                            r.simCarrier = "";
+                        }
+                        r.armed = true;
+                        store.put(r);
+                        refresh();
+                        Toast.makeText(MainActivity.this, "اتحفظت", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("إلغاء", null)
+                .show();
+    }
+
+    // ---------- watching ----------
+
+    private void toggleWatch() {
+        boolean on = store.watchOn();
+        if (on) {
+            stopService(new Intent(this, WatchService.class));
+            store.setWatchOn(false);
+            refresh();
+            return;
+        }
+        if (store.load().isEmpty()) {
+            Toast.makeText(this, "ظبط قاعدة الأول", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (needsCall() && !granted(Manifest.permission.CALL_PHONE)) {
+            ask(Manifest.permission.CALL_PHONE, "عشان القاعدة تقدر تتصل بالرقم اللي انت كتبته من غير ما تسألك كل مرة.");
+            return;
+        }
+        store.setWatchOn(true);
+        Intent svc = new Intent(this, WatchService.class);
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc);
+        else startService(svc);
+        refresh();
+    }
+
+    private boolean needsCall() {
+        for (Rule r : store.load()) if (Rule.CALL.equals(r.action) && r.enabled) return true;
+        return false;
+    }
+
+    // ---------- permissions ----------
+
+    private void buildPermissions() {
+        permsBox.removeAllViews();
+        permBtn(Manifest.permission.CALL_PHONE, "الاتصال بأرقام");
+        permBtn(Manifest.permission.SEND_SMS, "إرسال رسائل");
+        permBtn(Manifest.permission.READ_CALL_LOG, "معرفة المكالمات الفايتة");
+        permBtn(Manifest.permission.READ_PHONE_STATE, "اختيار الشريحة");
+        if (Build.VERSION.SDK_INT >= 33) permBtn(Manifest.permission.POST_NOTIFICATIONS, "الإشعارات");
+        Button sys = compactButton("تشغيل دائم في الخلفية");
+        sys.setTextColor(INK);
+        sys.setBackgroundColor(CARD);
+        sys.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openAppPermissionPage(); }
+        });
+        permsBox.addView(sys, buttonParams());
+    }
+
+    /** One button per permission, labelled by what it lets a rule do. */
+    private void permBtn(final String perm, String label) {
+        final boolean ok = granted(perm);
+        Button b = compactButton(ok ? label + " ✓" : label);
+        b.setTextColor(ok ? MUTED : INK);
+        b.setBackgroundColor(ok ? 0xFFE6EBE9 : CARD);
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (granted(perm)) {
+                    Toast.makeText(MainActivity.this, "دي مسموحة", Toast.LENGTH_SHORT).show();
+                } else {
+                    ask(perm, why(perm));
+                }
+            }
+        });
+        permsBox.addView(b, buttonParams());
+    }
+
+    private String why(String perm) {
+        if (Manifest.permission.CALL_PHONE.equals(perm)) return "عشان القاعدة تتصل بالرقم اللي انت كتبته.";
+        if (Manifest.permission.SEND_SMS.equals(perm)) return "عشان القاعدة تبعت الرسالة اللي انت كتبتها.";
+        if (Manifest.permission.READ_CALL_LOG.equals(perm)) return "عشان يعرف إن فيه مكالمة فايتة من الرقم اللي انت حددته.";
+        if (Manifest.permission.READ_PHONE_STATE.equals(perm)) return "عشان يعرف الشرائح اللي في التليفون وتختار القاعدة تتصرف من أنهي واحدة.";
+        return "عشان تعرف إن قاعدة اشتغلت.";
+    }
+
+    private Button compactButton(String label) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setTextSize(15);
+        b.setMinHeight(0);
+        b.setMinimumHeight(0);
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setGravity(Gravity.CENTER);
+        return b;
+    }
+
+    private LinearLayout.LayoutParams buttonParams() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(6);
+        return lp;
+    }
+
+    private boolean granted(String perm) {
+        return checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void ask(final String perm, String why) {
+        new AlertDialog.Builder(this)
+                .setTitle("ليه محتاج الصلاحية دي؟")
+                .setMessage(why)
+                .setPositiveButton("اسمح", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        requestPermissions(new String[]{perm}, 7);
+                    }
+                })
+                .setNegativeButton("مش دلوقتي", null)
+                .show();
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(code, perms, results);
+        refresh();
+        for (int i = 0; i < results.length; i++) {
+            if (results[i] != PackageManager.PERMISSION_GRANTED) {
+                Toast.makeText(this, "من غير الصلاحية دي القاعدة مش هتقدر تنفذ الحركة", Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    private void openAppPermissionPage() {
+        try {
+            Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(i);
+        } catch (Throwable t) {
+            try { startActivity(new Intent(Settings.ACTION_SETTINGS)); } catch (Throwable ignored) { }
+        }
+    }
+
+    // ---------- small view helpers ----------
+
+    private LinearLayout column() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        return l;
+    }
+
+    private LinearLayout card() {
+        LinearLayout l = column();
+        l.setBackgroundColor(CARD);
+        l.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(10);
+        l.setLayoutParams(lp);
+        return l;
+    }
+
+    private TextView text(String s, int size, int color, int style) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        t.setTypeface(Typeface.DEFAULT, style);
+        t.setGravity(Gravity.START);
+        return t;
+    }
+
+    private TextView label(String s) {
+        TextView t = text(s, 13, MUTED, Typeface.BOLD);
+        t.setPadding(0, dp(10), 0, dp(2));
+        return t;
+    }
+
+    private TextView section(String s) {
+        TextView t = text(s, 18, INK, Typeface.BOLD);
+        t.setPadding(0, dp(18), 0, dp(8));
+        return t;
+    }
+
+    private EditText field(LinearLayout parent, String hint, String value, int type) {
+        EditText e = new EditText(this);
+        if (!hint.isEmpty()) e.setHint(hint);
+        e.setText(value == null ? "" : value);
+        e.setInputType(type);
+        e.setGravity(Gravity.START);
+        parent.addView(e);
+        return e;
+    }
+
+    private int indexOf(String[] arr, String v) {
+        for (int i = 0; i < arr.length; i++) if (arr[i].equals(v)) return i;
+        return 0;
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+}

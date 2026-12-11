@@ -1,0 +1,147 @@
+package com.manhazem.automator;
+
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.telecom.PhoneAccountHandle;
+import android.telecom.TelecomManager;
+import android.telephony.TelephonyManager;
+import android.media.AudioManager;
+import android.media.Ringtone;
+import android.media.RingtoneManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.telephony.SmsManager;
+
+/** Runs one rule's action and reports back what went wrong, so the rule can show it. */
+public class Actions {
+
+    /** Returns null when it worked, or a short Arabic reason when it did not. */
+    public static String run(Context ctx, Rule rule) {
+        try {
+            switch (rule.action) {
+                case Rule.CALL:
+                    return call(ctx, rule);
+                case Rule.SMS:
+                    return sms(ctx, rule);
+                case Rule.SOUND:
+                    return sound(ctx);
+                case Rule.VIBRATE:
+                    return vibrate(ctx);
+                default:
+                    return "حركة مش معروفة";
+            }
+        } catch (SecurityException e) {
+            return "الصلاحية مش ممنوحة";
+        } catch (Throwable t) {
+            return "مش عارف ينفذ: " + t.getClass().getSimpleName();
+        }
+    }
+
+    /** The handle for one SIM, so the call goes out on the line he picked and not on another one. */
+    private static PhoneAccountHandle handleFor(Context ctx, int subId) {
+        if (Build.VERSION.SDK_INT < 26) return null;   // reading a handle's subscription needs Android 8
+        try {
+            TelecomManager tm = (TelecomManager) ctx.getSystemService(Context.TELECOM_SERVICE);
+            TelephonyManager tlm = (TelephonyManager) ctx.getSystemService(Context.TELEPHONY_SERVICE);
+            if (tm == null || tlm == null) return null;
+            java.util.List<PhoneAccountHandle> handles = tm.getCallCapablePhoneAccounts();
+            if (handles == null) return null;
+            for (PhoneAccountHandle h : handles) {
+                try {
+                    if (tlm.getSubscriptionId(h) == subId) return h;
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private static String missingSim(Rule rule) {
+        return RuleEngine.simMissingMessage(rule);
+    }
+
+    private static String call(Context ctx, Rule rule) {
+        String digits = RuleEngine.digits(rule.target);
+        if (digits.isEmpty()) return "مفيش رقم متحدد";
+        if (rule.subId >= 0) {
+            // he picked a SIM: place the call through that line, and never let the system pick another
+            PhoneAccountHandle h = handleFor(ctx, rule.subId);
+            if (h == null) return missingSim(rule);
+            TelecomManager tm = (TelecomManager) ctx.getSystemService(Context.TELECOM_SERVICE);
+            if (tm == null) return "الشريحة دي مش بتعمل مكالمات";
+            Bundle extras = new Bundle();
+            extras.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, h);
+            Uri uri = Uri.fromParts("tel", digits, null);
+            try {
+                tm.placeCall(uri, extras);
+                return null;
+            } catch (SecurityException e) {
+                return "الصلاحية مش ممنوحة";
+            } catch (Throwable t) {
+                return "الشريحة دي مش بتعمل مكالمات";
+            }
+        }
+        Intent i = new Intent(Intent.ACTION_CALL, Uri.parse("tel:" + digits));
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        ctx.startActivity(i);
+        return null;
+    }
+
+    private static String sms(Context ctx, Rule rule) {
+        String digits = RuleEngine.digits(rule.target);
+        if (digits.isEmpty()) return "مفيش رقم متحدد";
+        String text = rule.text == null ? "" : rule.text;
+        SmsManager sm;
+        if (rule.subId >= 0) {
+            // the manager for that subscription, so the message leaves on the line he picked
+            try {
+                sm = SmsManager.getSmsManagerForSubscriptionId(rule.subId);
+            } catch (Throwable t) {
+                sm = null;
+            }
+            if (sm == null) return missingSim(rule);
+        } else {
+            sm = SmsManager.getDefault();
+        }
+        sm.sendTextMessage(digits, null, text, null, null);
+        return null;
+    }
+
+    private static String sound(Context ctx) {
+        AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+        if (am != null) {
+            int max = am.getStreamMaxVolume(AudioManager.STREAM_ALARM);
+            am.setStreamVolume(AudioManager.STREAM_ALARM, max, 0);
+        }
+        Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+        if (uri == null) uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
+        final Ringtone ringtone = RingtoneManager.getRingtone(ctx, uri);
+        if (ringtone == null) return "مفيش نغمة على التليفون";
+        ringtone.play();
+        new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+            @Override public void run() {
+                try { ringtone.stop(); } catch (Throwable ignored) { }
+            }
+        }, 20000);
+        return null;
+    }
+
+    private static String vibrate(Context ctx) {
+        Vibrator v = (Vibrator) ctx.getSystemService(Context.VIBRATOR_SERVICE);
+        if (v == null || !v.hasVibrator()) return "التليفون مش بيهتز";
+        long[] pattern = {0, 600, 300, 600, 300, 600};
+        if (Build.VERSION.SDK_INT >= 26) {
+            v.vibrate(VibrationEffect.createWaveform(pattern, -1));
+        } else {
+            v.vibrate(pattern, -1);
+        }
+        return null;
+    }
+}
