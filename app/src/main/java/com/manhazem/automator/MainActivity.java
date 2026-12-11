@@ -237,6 +237,10 @@ public class MainActivity extends Activity {
         if (Rule.BATTERY_ABOVE.equals(r.trigger) && r.pct >= 100) {
             row.addView(text("القاعدة دي مش هتشتغل: البطارية ما بترجعش فوق ١٠٠٪.", 12, 0xFFB3261E, Typeface.NORMAL));
         }
+        if (Rule.BATTERY_BELOW.equals(r.trigger) && r.pct >= 100) {
+            row.addView(text("القاعدة دي هتشتغل غلط: البطارية دايمًا تحت ١٠٠٪. لو تقصد لما تبقى مليانة، خليها «ترجع فوق نسبة».",
+                    12, 0xFFB3261E, Typeface.NORMAL));
+        }
         if (Rule.BATTERY_BELOW.equals(r.trigger) && r.pct <= 0) {
             row.addView(text("القاعدة دي مش هتشتغل: البطارية ما بتوصلش صفر وهي شغالة.", 12, 0xFFB3261E, Typeface.NORMAL));
         }
@@ -482,6 +486,10 @@ public class MainActivity extends Activity {
                             offerBatteryBelow(trigger, value);
                             return;
                         }
+                        if (Rule.BATTERY_BELOW.equals(t) && value >= 100) {
+                            offerBatteryAbove(trigger, value);
+                            return;
+                        }
                         if (Rule.BATTERY_BELOW.equals(t) && value < 1) {
                             Toast.makeText(MainActivity.this, "النسبة لازم تكون أكبر من صفر", Toast.LENGTH_LONG).show();
                             return;
@@ -592,6 +600,25 @@ public class MainActivity extends Activity {
                     @Override public void onClick(android.content.DialogInterface d, int w) {
                         trigger.setSelection(indexOf(TRIGGERS, Rule.BATTERY_BELOW));
                         Toast.makeText(MainActivity.this, "بقت «البطارية توصل نسبة». دوس «احفظ»", Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton("خلاص", null)
+                .show();
+    }
+
+    /**
+     * «البطارية توصل ١٠٠٪» is true almost all the time, so it would fire on any change. What he means is
+     * «ترجع فوق نسبة ١٠٠٪», which fires when the phone is full.
+     */
+    private void offerBatteryAbove(final Spinner trigger, final int value) {
+        new AlertDialog.Builder(this)
+                .setTitle("القاعدة دي هتشتغل غلط")
+                .setMessage("«البطارية توصل " + value + "٪» معناها إنها تحت " + value + "٪، وده معظم الوقت. "
+                        + "لو تقصد لما البطارية تبقى مليانة، خليها «البطارية ترجع فوق نسبة " + value + "٪». أحولها؟")
+                .setPositiveButton("حوّلها", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        trigger.setSelection(indexOf(TRIGGERS, Rule.BATTERY_ABOVE));
+                        Toast.makeText(MainActivity.this, "بقت «البطارية ترجع فوق نسبة». دوس «احفظ»", Toast.LENGTH_LONG).show();
                     }
                 })
                 .setNegativeButton("خلاص", null)
