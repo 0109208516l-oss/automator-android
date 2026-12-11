@@ -2,7 +2,8 @@
 """Real screenshots of the rule form for different combinations of condition and action.
 
 Nothing is mocked: this drives the installed app on the emulator with adb and takes an adb screencap at each
-state, so the picture shows what he will actually see.
+state. It survives a flaky emulator: if a system dialog (an ANR from the launcher, for example) is covering
+the app, it closes it, brings the app back, and only takes the picture once the form is really on screen.
 """
 import os
 import re
@@ -35,8 +36,7 @@ def shot(name):
 
 
 def screen_height():
-    out = shell('wm size')
-    m = re.search(r'(\d+)x(\d+)', out)
+    m = re.search(r'(\d+)x(\d+)', shell('wm size'))
     return int(m.group(2)) if m else 2340
 
 
@@ -57,13 +57,16 @@ def nodes():
             continue
         x1, y1, x2, y2 = map(int, m.groups())
         out.append({'text': n.get('text', ''), 'desc': n.get('content-desc', ''),
-                    'cls': n.get('class', ''), 'bounds': (x1, y1, x2, y2),
-                    'center': ((x1 + x2) // 2, (y1 + y2) // 2)})
+                    'cls': n.get('class', ''), 'center': ((x1 + x2) // 2, (y1 + y2) // 2)})
     return out
 
 
+def texts():
+    return ' '.join((n['text'] or '') + ' ' + (n['desc'] or '') for n in nodes())
+
+
 def tap_text(sub, label=None, index=0):
-    hits = [n for n in nodes() if (sub in n['text'] or sub in n['desc'])]
+    hits = [n for n in nodes() if sub in n['text'] or sub in n['desc']]
     if len(hits) <= index:
         print('COULD NOT FIND: %s' % (label or sub))
         return False
@@ -74,16 +77,63 @@ def tap_text(sub, label=None, index=0):
     return True
 
 
-def scroll_form():
-    """One swipe up inside the form so the next fields come into view."""
+def clear_system_dialogs():
+    """An ANR dialog from the launcher steals every tap. Get rid of it before touching the app."""
+    t = texts()
+    if "isn't responding" in t or "Not responding" in t or 'Wait' in t:
+        print('a system dialog is covering the screen, closing it')
+        tap_text('Wait', label='wait on the system dialog')
+        time.sleep(1.5)
+        shell('am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS')
+        time.sleep(1.0)
+        return True
+    return False
+
+
+def ensure_app():
+    for attempt in range(4):
+        clear_system_dialogs()
+        shell('am start -n %s/.MainActivity' % PKG)
+        time.sleep(3.0)
+        clear_system_dialogs()
+        t = texts()
+        if 'إضافة قاعدة' in t:
+            return True
+        print('the app is not on screen yet (attempt %d)' % (attempt + 1))
+        shell('input keyevent 4')
+        time.sleep(1.0)
+    return False
+
+
+def scroll_form(direction='up'):
     h = screen_height()
     x = 540
-    shell('input swipe %d %d %d %d 400' % (x, int(h * 0.70), x, int(h * 0.35)))
+    if direction == 'up':
+        shell('input swipe %d %d %d %d 400' % (x, int(h * 0.70), x, int(h * 0.35)))
+    else:
+        shell('input swipe %d %d %d %d 400' % (x, int(h * 0.35), x, int(h * 0.75)))
     time.sleep(0.8)
 
 
+def form_is_open():
+    return 'احفظ' in texts()
+
+
+def open_form():
+    for attempt in range(3):
+        if not ensure_app():
+            continue
+        tap_text('إضافة قاعدة', label='add rule')
+        time.sleep(1.5)
+        if form_is_open():
+            for _ in range(3):        # start from the top of the form
+                scroll_form('down')
+            return True
+        clear_system_dialogs()
+    return False
+
+
 def choose_from_spinner(nth, label):
-    """Opens the nth spinner on the form and picks the entry with this label, scrolling if needed."""
     h = screen_height()
     for attempt in range(6):
         spinners = [n for n in nodes() if n['cls'].endswith('Spinner')]
@@ -99,7 +149,7 @@ def choose_from_spinner(nth, label):
         if tap_text(label, label='spinner entry «%s»' % label):
             time.sleep(0.8)
             return True
-        shell('input keyevent 4')      # close the popup and try again from another position
+        shell('input keyevent 4')
         time.sleep(0.6)
         scroll_form()
     print('COULD NOT CHOOSE «%s» in spinner %d' % (label, nth))
@@ -108,30 +158,30 @@ def choose_from_spinner(nth, label):
 
 def main():
     os.makedirs(ART, exist_ok=True)
+    shell('settings put global window_animation_scale 0')
     shell('am force-stop %s' % PKG)
-    shell('am start -n %s/.MainActivity' % PKG)
-    time.sleep(3.5)
 
     print('== form: a missed call that sends a message ==')
-    tap_text('إضافة قاعدة', label='add rule')
-    time.sleep(1.5)
+    if not open_form():
+        print('COULD NOT OPEN THE FORM AT ALL')
+        return 1
     choose_from_spinner(0, 'مكالمة فايتة من رقم')
     choose_from_spinner(1, 'يبعت رسالة')
     shot('form-1-missed-call-sms.png')
 
-    print('== form: the merged sound action, clip chosen ==')
+    print('== form: the merged sound action, with the clip choice ==')
     choose_from_spinner(1, 'يعمل صوت')
-    tap_text('مقطع من تليفوني', label='clip choice')
+    tap_text('مقطع من تليفوني', label='the clip choice')
     time.sleep(1.0)
     shot('form-2-sound-with-clip.png')
 
-    print('== form: charger plugged, vibrate (nothing else on it) ==')
+    print('== form: charger plugged, vibrate ==')
     choose_from_spinner(0, 'الشاحن يتوصل')
     choose_from_spinner(1, 'يهتز')
     time.sleep(0.6)
     shot('form-3-charger-vibrate.png')
 
-    print('== form: battery back above 100 is refused ==')
+    print('== form: a rule that can never work is refused ==')
     choose_from_spinner(0, 'البطارية ترجع فوق نسبة')
     choose_from_spinner(1, 'يهتز')
     fields = [n for n in nodes() if n['cls'].endswith('EditText')]
