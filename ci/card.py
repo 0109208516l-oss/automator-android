@@ -147,19 +147,11 @@ def main():
     print('the card: ' + texts()[:300])
     shot('card-to-100.png')
 
-    print('== the same sentence in the form ==')
-    if not open_form():
-        print('COULD NOT OPEN THE FORM')
+    print('== the same sentence in the form, opened on that very rule ==')
+    if not tap_text('تعديل'):
+        print('COULD NOT OPEN THE RULE')
         return 1
-    spinner_pick(0, 'البطارية توصل نسبة')
-    if not type_into(1, '100'):
-        print('could not type the percentage')
-    print('sentence so far: ' + texts()[:300])
-    if not spinner_pick(1, 'يبعت رسالة'):
-        print('could not choose the message action')
-    if not type_into(2, '01001234567'):
-        print('could not type the number')
-    time.sleep(0.8)
+    time.sleep(1.5)
     print('form now: ' + texts()[:400])
     shot('form-with-sentence.png')
     return 0
