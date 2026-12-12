@@ -197,6 +197,16 @@ public class BoundaryTest {
         check("the card below the top is just the number",
                 Rule.describeTrigger(below50).equals("لما البطارية توصل 50%"), Rule.describeTrigger(below50));
 
+        // ---- the three facts the fire log and the top line have to show ----
+        String done100 = FireLog.facts(100, true, true);
+        check("the line shows the level, the charger and that the charge finished",
+                done100.contains("100%") && done100.contains("الشاحن متوصل") && done100.contains("الشحن خلص"), done100);
+        String charging99 = FireLog.facts(99, true, false);
+        check("a phone still charging says so", charging99.contains("99%") && charging99.contains("الشحن لسه شغال"), charging99);
+        String unplugged = FireLog.facts(50, false, false);
+        check("an unplugged phone says the charger is out",
+                unplugged.contains("الشاحن مش متوصل") && !unplugged.contains("الشحن خلص"), unplugged);
+
         System.out.println();
         System.out.println("passed " + passed + ", failed " + failed);
         return failed;

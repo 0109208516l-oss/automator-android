@@ -69,5 +69,12 @@ public class A5TimeRuleBackgroundTest {
         Rule after = new RuleStore(Helper.app()).load().get(0);
         System.out.println("RULE AFTER FIRING: firedDay=" + after.firedDay + " lastError=" + after.lastError);
         assertTrue("the rule recorded that it ran", after.lastFiredAt > 0);
+
+        // the app's own log, which is all he has when the phone keeps no notification history
+        String log = FireLog.text(Helper.app());
+        System.out.println("THE APP'S OWN FIRE LOG:\n" + log);
+        assertTrue("the fire log has a line", log.contains("البطارية"));
+        assertTrue("it says which rule fired", log.contains(Rule.describeTrigger(after)));
+        assertTrue("it says how many of its actions ran", log.contains("اشتغل 1 من 1"));
     }
 }

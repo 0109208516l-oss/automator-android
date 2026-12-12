@@ -117,9 +117,9 @@ def main():
     shell('logcat -c')
     shell('dumpsys battery set ac 1')
     time.sleep(6)
-    log = shell('logcat -d -s AutomatorClip AutomatorBatt')
+    log = shell('logcat -d -s AutomatorPick AutomatorClip AutomatorBatt')
     print(log)
-    played = 'clip started' in log
+    played = ('play: started' in log) or ('clip started' in log)
     print('PLAYED FROM THE STORED COPY: %s' % played)
     hist = shell('run-as %s cat shared_prefs/rules_v1.xml' % PKG)
     m = re.search(r'<string name="runs">(.*?)</string>', hist, re.S)

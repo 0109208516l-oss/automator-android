@@ -116,7 +116,9 @@ public class MainActivity extends Activity {
             return;
         }
         boolean plugged = i.getIntExtra("plugged", 0) != 0;
-        batteryLine.setText("البطارية " + pct + "%" + (plugged ? " · الشاحن متوصل" : ""));
+        boolean done = RuleEngine.chargingComplete(i.getIntExtra("status", 1), plugged, pct);
+        // the three facts a screenshot alone has to show: the level, the charger, and whether it finished
+        batteryLine.setText(FireLog.facts(pct, plugged, done));
     }
 
     // ---------- screen ----------
@@ -893,6 +895,15 @@ public class MainActivity extends Activity {
             @Override public void onClick(View v) { showClipDiagnostics(); }
         });
         permsBox.addView(diag, buttonParams());
+
+        // what the app itself saw each time a rule fired, for the notifications his phone does not keep
+        Button fireLog = compactButton("سجل");
+        fireLog.setTextColor(INK);
+        fireLog.setBackgroundColor(CARD);
+        fireLog.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showFireLog(); }
+        });
+        permsBox.addView(fireLog, buttonParams());
     }
 
     /**
@@ -946,6 +957,34 @@ public class MainActivity extends Activity {
                 })
                 .setNeutralButton("امسح السجل", new android.content.DialogInterface.OnClickListener() {
                     @Override public void onClick(android.content.DialogInterface d, int w) { PickLog.clear(MainActivity.this); }
+                })
+                .setNegativeButton("قفل", null)
+                .show();
+    }
+
+    /** The last fifty fires, newest first, with a button that puts them on the clipboard. */
+    private void showFireLog() {
+        String log = FireLog.text(this);
+        if (log.isEmpty()) log = "لسه مفيش حاجة اشتغلت.";
+        TextView t = text(log, 13, INK, Typeface.NORMAL);
+        t.setTextIsSelectable(true);
+        t.setPadding(dp(10), dp(8), dp(10), dp(8));
+        ScrollView sc = new ScrollView(this);
+        sc.addView(t);
+        final String body = log;
+        new AlertDialog.Builder(this)
+                .setTitle("سجل اللي حصل")
+                .setView(sc)
+                .setPositiveButton("انسخ", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                                getSystemService(CLIPBOARD_SERVICE);
+                        if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("سجل", body));
+                        Toast.makeText(MainActivity.this, "اتنسخ، ابعته في رسالة", Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNeutralButton("امسح السجل", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) { FireLog.clear(MainActivity.this); }
                 })
                 .setNegativeButton("قفل", null)
                 .show();

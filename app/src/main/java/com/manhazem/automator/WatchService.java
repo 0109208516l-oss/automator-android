@@ -301,9 +301,10 @@ public class WatchService extends Service {
     private RuleEngine.Executor executor() {
         return new RuleEngine.Executor() {
             @Override public String run(Rule rule) {
-                String err = Actions.run(WatchService.this, rule);
-                notifyRule(rule, err);
-                return err;
+                Actions.Outcome out = Actions.runAll(WatchService.this, rule);
+                logFire(rule, out);
+                notifyRule(rule, out.error == null ? null : out.sentence());
+                return out.error;
             }
         };
     }
@@ -404,6 +405,18 @@ public class WatchService extends Service {
         String what = (r.title == null || r.title.trim().isEmpty()) ? Rule.describeTrigger(r) : r.title;
         String did = err == null ? Rule.describeAction(r) : "مقدرتش: " + err;
         return when + " · " + what + " → " + did;
+    }
+
+    /** The app's own record: the moment, the three battery facts, the rule, and what its actions did. */
+    private void logFire(Rule r, Actions.Outcome out) {
+        try {
+            String when = new java.text.SimpleDateFormat("dd/MM HH:mm:ss", java.util.Locale.US)
+                    .format(new java.util.Date());
+            String what = (r.title == null || r.title.trim().isEmpty()) ? Rule.describeTrigger(r) : r.title;
+            FireLog.add(this, when + " · " + FireLog.facts(battery, charging, full) + "\n    "
+                    + what + " → " + out.sentence());
+        } catch (Throwable ignored) {
+        }
     }
 
     private void notifyRule(Rule r, String err) {

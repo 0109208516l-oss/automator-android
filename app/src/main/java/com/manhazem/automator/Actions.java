@@ -27,26 +27,48 @@ public class Actions {
 
     private static final String TAG = "AutomatorClip";
 
+    /** What happened when a rule ran: how many of its actions there were, how many worked, what failed. */
+    public static class Outcome {
+        public int total;
+        public int ran;
+        public String error;      // null when every action worked
+
+        public String sentence() {
+            if (error == null) return "اشتغل " + ran + " من " + total;
+            return "اشتغل " + ran + " من " + total + " — " + error;
+        }
+    }
+
     /**
-     * Runs every action the rule holds, in the order he added them. Returns null when they all worked, or a
-     * short Arabic reason naming what failed and how many did work, so a half-done rule is never a mystery.
+     * Runs every action the rule holds, in the order he added them. One failing action does not stop the rest,
+     * and the outcome says how many ran, so a half-done rule is never a mystery.
      */
-    public static String run(Context ctx, Rule rule) {
-        if (rule == null || rule.actions == null || rule.actions.isEmpty()) return "مفيش فعل في القاعدة";
-        int done = 0;
+    public static Outcome runAll(Context ctx, Rule rule) {
+        Outcome out = new Outcome();
+        if (rule == null || rule.actions == null || rule.actions.isEmpty()) {
+            out.error = "مفيش فعل في القاعدة";
+            return out;
+        }
+        out.total = rule.actions.size();
         String firstError = null;
         for (Action a : rule.actions) {
             String err = runOne(ctx, rule, a);
             if (err == null) {
-                done++;
+                out.ran++;
             } else if (firstError == null) {
                 firstError = err;
             }
         }
-        if (firstError == null) return null;
-        int failed = rule.actions.size() - done;
-        if (done == 0) return firstError;
-        return firstError + " (اشتغل " + done + " من " + rule.actions.size() + ")";
+        out.error = firstError;
+        return out;
+    }
+
+    /** The old shape: null when every action worked, otherwise the reason. */
+    public static String run(Context ctx, Rule rule) {
+        Outcome o = runAll(ctx, rule);
+        if (o.error == null) return null;
+        if (o.ran == 0) return o.error;
+        return o.error + " (اشتغل " + o.ran + " من " + o.total + ")";
     }
 
     /** One action on its own. Null when it worked. */

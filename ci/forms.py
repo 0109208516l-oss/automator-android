@@ -156,80 +156,81 @@ def choose_from_spinner(nth, label):
     return False
 
 
+def add_action():
+    """Nothing is pre-filled: every action on the rule is one he added."""
+    return tap_text('إضافة فعل', label='add an action')
+
+
+def type_field(index, value):
+    fields = [n for n in nodes() if n['cls'].endswith('EditText')]
+    if len(fields) <= index:
+        print('NO FIELD %d (found %d)' % (index, len(fields)))
+        return False
+    x, y = fields[index]['center']
+    shell('input tap %d %d' % (x, y))
+    time.sleep(0.4)
+    for _ in range(6):
+        shell('input keyevent 67')
+    shell('input text %s' % value)
+    shell('input keyevent 111')
+    time.sleep(0.7)
+    return True
+
+
 def main():
     os.makedirs(ART, exist_ok=True)
     shell('settings put global window_animation_scale 0')
     shell('am force-stop %s' % PKG)
 
-    print('== form: a missed call that sends a message ==')
+    print('== form: a missed call that sends a message, one action he added ==')
     if not open_form():
         print('COULD NOT OPEN THE FORM AT ALL')
         return 1
+    add_action()
     choose_from_spinner(0, 'مكالمة فايتة من رقم')
-    choose_from_spinner(1, 'يبعت رسالة')
+    choose_from_spinner(1, 'يبعت رسالة')          # spinner 1 is the first action's type
     shot('form-1-missed-call-sms.png')
 
-    print('== form: the merged sound action, with the clip choice ==')
-    choose_from_spinner(1, 'يعمل صوت')
-    tap_text('مقطع من تليفوني', label='the clip choice')
+    print('== form: two actions on the same rule ==')
+    add_action()
+    choose_from_spinner(2, 'يعمل صوت')            # spinner 2 is the second action's type
+    time.sleep(0.8)
+    shot('form-2-two-actions.png')
+
+    print('== form: the clip choice inside the second action ==')
+    tap_text('اختار مقطع من التليفون', label='the clip button inside the action')
+    time.sleep(1.5)
+    shot('form-3-clip-picker.png')
+    shell('input keyevent 4')
+    time.sleep(0.8)
+
+    print('== form: an action he removes ==')
+    tap_text('امسح', label='remove the second action')
     time.sleep(1.0)
-    shot('form-2-sound-with-clip.png')
+    shot('form-4-one-action-left.png')
 
-    print('== form: charger plugged, vibrate ==')
-    choose_from_spinner(0, 'الشاحن يتوصل')
-    choose_from_spinner(1, 'يهتز')
-    time.sleep(0.6)
-    shot('form-3-charger-vibrate.png')
-
-    print('== a saved rule: «البطارية توصل ١٠٠٪ → يبعت رسالة» ==')
+    print('== a saved rule: «البطارية توصل ١٠٠٪ ويخلص الشحن → يبعت رسالة» ==')
     if not form_is_open():
         open_form()
+        add_action()
     choose_from_spinner(0, 'البطارية توصل نسبة')
-    # the text fields, in order: name, percentage, target number, message
-    fields = [n for n in nodes() if n['cls'].endswith('EditText')]
-    if len(fields) >= 2:
-        x, y = fields[1]['center']          # the percentage
-        shell('input tap %d %d' % (x, y))
-        time.sleep(0.4)
-        for _ in range(4):
-            shell('input keyevent 67')
-        shell('input text 100')
-        shell('input keyevent 111')
-        time.sleep(0.8)
-    shot('form-5-sentence-while-filling.png')
+    type_field(1, '100')                          # field 1 is the percentage
     choose_from_spinner(1, 'يبعت رسالة')
-    fields = [n for n in nodes() if n['cls'].endswith('EditText')]
-    if len(fields) >= 3:
-        x, y = fields[2]['center']          # the number to send to
-        shell('input tap %d %d' % (x, y))
-        time.sleep(0.4)
-        shell('input text 01001234567')
-        shell('input keyevent 111')
-        time.sleep(0.6)
-    shot('form-6-sentence-with-the-number.png')
+    type_field(2, '01001234567')                  # field 2 is the number of that action
+    shot('form-5-sentence-while-filling.png')
     tap_text('احفظ', label='save the «توصل 100» rule')
     time.sleep(2.5)
-    shot('form-7-card-to-100.png')
+    print('the card now: ' + texts()[:400])
+    shot('form-6-card-to-100.png')
 
-    print('== form: a rule that can never work is refused ==')
-    choose_from_spinner(0, 'البطارية ترجع فوق نسبة')
-    choose_from_spinner(1, 'يهتز')
-    fields = [n for n in nodes() if n['cls'].endswith('EditText')]
-    if fields:
-        x, y = fields[0]['center']
-        shell('input tap %d %d' % (x, y))
-        time.sleep(0.4)
-        for _ in range(4):
-            shell('input keyevent 67')
-        shell('input text 100')
-        shell('input keyevent 111')
-        time.sleep(0.5)
-    tap_text('احفظ', label='save the impossible rule')
+    print('== form: a rule with no action is refused ==')
+    open_form()
+    tap_text('احفظ', label='save without adding an action')
     time.sleep(1.2)
-    shot('form-4-impossible-rule.png')
+    print('after saving an empty rule: ' + texts()[:300])
+    shot('form-7-empty-rule-refused.png')
     shell('input keyevent 4')
     time.sleep(0.5)
-    shell('input keyevent 4')
     print('forms finished')
     return 0
 
