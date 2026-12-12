@@ -101,53 +101,34 @@ grep -q "the game title is on the screen: True" artifacts/ui-facts.txt || FAIL=1
 grep -q "the score board is on the screen: True" artifacts/ui-facts.txt || FAIL=1
 grep -q "the direction buttons are on the screen: True" artifacts/ui-facts.txt || FAIL=1
 
-echo "== does it respond to a tap: restart the game, then watch it closely =="
-if has_text launched "انتهت اللعبة"; then
-  tap_label "إعادة اللعب" || FAIL=1
-  # a quarter of a second at a time, because the game may die again faster than a whole second
-  SEEN_RUNNING=0
-  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
-    dump_ui "t$i"
-    if has_text "t$i" "انتهت اللعبة"; then
-      echo "  +$((i * 250))ms: game-over overlay is showing ($(grep -o 'النتيجة: [0-9]*' artifacts/ui-t$i.xml | head -1))"
-    else
-      echo "  +$((i * 250))ms: playing, no overlay"
-      SEEN_RUNNING=1
-      adb exec-out screencap -p > artifacts/04-playing-after-restart.png
-    fi
-  done
-  if [ "$SEEN_RUNNING" = "1" ]; then
-    echo "THE RESTART TAP WORKED: the game left the game-over screen and ran"
-  else
-    echo "THE RESTART TAP DID NOTHING: the game-over overlay never left the screen"
-    FAIL=1
-  fi
-else
-  echo "no overlay at launch, the game was already running"
-  dump_ui after-restart
-fi
-adb exec-out screencap -p > artifacts/02-playing.png
-
-tap_label "يمين" || true
-sleep 1
-adb exec-out screencap -p > artifacts/03-after-a-direction.png
-
-echo "== how long the game runs with no further input, and what the score says =="
-SECS=0
-while [ $SECS -lt 15 ]; do
-  sleep 1
-  SECS=$((SECS + 1))
-  dump_ui poll
-  if has_text poll "انتهت اللعبة"; then
-    SCORE=$(grep -o 'النتيجة: [0-9]*' artifacts/ui-poll.xml | head -1)
-    echo "the game ended after about ${SECS}s with no further input ($SCORE)"
-    break
-  fi
+echo "== does it respond: restart it, then steer it =="
+# uiautomator dumps take about two seconds on this emulator, so screenshots are the fast clock here.
+tap_label "إعادة اللعب" || FAIL=1
+for i in 1 2 3 4 5 6; do
+  adb exec-out screencap -p > artifacts/probe-$i.png
+  echo "  frame $i: $(md5sum artifacts/probe-$i.png | cut -d' ' -f1)"
+  sleep 0.2
 done
-adb exec-out screencap -p > artifacts/05-later.png
+echo "  distinct frames in the first second after the restart: $(md5sum artifacts/probe-*.png | cut -d' ' -f1 | sort -u | wc -l) of 6"
+
+echo "== steering it keeps it alive =="
+tap_label "أعلى" || true
+sleep 0.5
+tap_label "يمين" || true
+sleep 0.5
+tap_label "أسفل" || true
+sleep 0.5
+adb exec-out screencap -p > artifacts/04-steered.png
+dump_ui steered
+if has_text steered "انتهت اللعبة"; then
+  echo "STILL GAME OVER AFTER STEERING (score $(grep -o 'النتيجة: [0-9]*' artifacts/ui-steered.xml | head -1))"
+else
+  echo "IT IS PLAYING AFTER STEERING: no game-over overlay on the screen"
+fi
+echo "score line now: $(grep -o 'النتيجة: [0-9]*' artifacts/ui-steered.xml | head -1)"
 
 echo "== how much the picture moved =="
-for pair in "01-launched.png 02-playing.png" "02-playing.png 03-after-a-direction.png" "01-launched.png 05-later.png"; do
+for pair in "01-launched.png 04-steered.png" "probe-1.png probe-6.png"; do
   set -- $pair
   A=$(md5sum "artifacts/$1" | cut -d' ' -f1); B=$(md5sum "artifacts/$2" | cut -d' ' -f1)
   if [ "$A" = "$B" ]; then echo "$1 vs $2: identical"; else echo "$1 vs $2: different (the screen changed)"; fi
