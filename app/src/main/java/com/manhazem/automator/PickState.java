@@ -12,6 +12,7 @@ public class PickState {
 
     private static final String PREFS = "pick_state_v1";
     private static final String KEY_RULE = "rule";
+    private static final String KEY_ACTION = "action";
     private static final String KEY_URI = "uri";
     private static final String KEY_NAME = "name";
     private static final String KEY_PATH = "path";
@@ -21,14 +22,16 @@ public class PickState {
         return ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    public static void save(Context ctx, String ruleId, String uri, String name, String path, boolean formWasOpen) {
+    public static void save(Context ctx, String ruleId, int actionIndex, boolean formWasOpen) {
         prefs(ctx).edit()
                 .putString(KEY_RULE, ruleId == null ? "" : ruleId)
-                .putString(KEY_URI, uri == null ? "" : uri)
-                .putString(KEY_NAME, name == null ? "" : name)
-                .putString(KEY_PATH, path == null ? "" : path)
+                .putInt(KEY_ACTION, actionIndex)
                 .putBoolean(KEY_FORM, formWasOpen)
                 .apply();
+    }
+
+    public static int actionIndex(Context ctx) {
+        return prefs(ctx).getInt(KEY_ACTION, -1);
     }
 
     public static String ruleId(Context ctx) {

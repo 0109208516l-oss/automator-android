@@ -27,22 +27,44 @@ public class Actions {
 
     private static final String TAG = "AutomatorClip";
 
-    /** Returns null when it worked, or a short Arabic reason when it did not. */
+    /**
+     * Runs every action the rule holds, in the order he added them. Returns null when they all worked, or a
+     * short Arabic reason naming what failed and how many did work, so a half-done rule is never a mystery.
+     */
     public static String run(Context ctx, Rule rule) {
+        if (rule == null || rule.actions == null || rule.actions.isEmpty()) return "مفيش فعل في القاعدة";
+        int done = 0;
+        String firstError = null;
+        for (Action a : rule.actions) {
+            String err = runOne(ctx, rule, a);
+            if (err == null) {
+                done++;
+            } else if (firstError == null) {
+                firstError = err;
+            }
+        }
+        if (firstError == null) return null;
+        int failed = rule.actions.size() - done;
+        if (done == 0) return firstError;
+        return firstError + " (اشتغل " + done + " من " + rule.actions.size() + ")";
+    }
+
+    /** One action on its own. Null when it worked. */
+    public static String runOne(Context ctx, Rule rule, Action action) {
         try {
-            switch (rule.action) {
+            if (action == null) return "مفيش فعل";
+            switch (action.type) {
                 case Rule.CALL:
-                    return call(ctx, rule);
+                    return call(ctx, rule, action);
                 case Rule.SMS:
-                    return sms(ctx, rule);
+                    return sms(ctx, rule, action);
                 case Rule.SOUND:
-                    // one action, two ways: the app's own loud sound, or the file he picked
-                    if (rule.clipUri != null && !rule.clipUri.isEmpty()) return clip(ctx, rule);
+                case Rule.CLIP:
+                    // two ways: the app's own loud sound, or the file he picked
+                    if (action.hasClip()) return clip(ctx, action);
                     return sound(ctx);
                 case Rule.VIBRATE:
                     return vibrate(ctx);
-                case Rule.CLIP:
-                    return clip(ctx, rule);
                 default:
                     return "حركة مش معروفة";
             }
@@ -51,6 +73,17 @@ public class Actions {
         } catch (Throwable t) {
             return "مش عارف ينفذ: " + t.getClass().getSimpleName();
         }
+    }
+
+    /** Plays only the sound actions, so he can hear a rule without it calling anyone. */
+    public static String testSounds(Context ctx, Rule rule) {
+        String out = null;
+        for (Action a : rule.actions) {
+            if (!(Rule.SOUND.equals(a.type) || Rule.CLIP.equals(a.type))) continue;
+            String err = runOne(ctx, rule, a);
+            if (err != null && out == null) out = err;
+        }
+        return out;
     }
 
     /** The handle for one SIM, so the call goes out on the line he picked and not on another one. */
@@ -90,8 +123,8 @@ public class Actions {
         return false;
     }
 
-    private static String call(Context ctx, Rule rule) {
-        String digits = RuleEngine.digits(rule.target);
+    private static String call(Context ctx, Rule rule, Action action) {
+        String digits = RuleEngine.digits(action.target);
         if (digits.isEmpty()) return "مفيش رقم متحدد";
         if (rule.subId >= 0) {
             // he picked a SIM: place the call through that line, and never let the system pick another
@@ -118,10 +151,10 @@ public class Actions {
         return null;
     }
 
-    private static String sms(Context ctx, Rule rule) {
-        String digits = RuleEngine.digits(rule.target);
+    private static String sms(Context ctx, Rule rule, Action action) {
+        String digits = RuleEngine.digits(action.target);
         if (digits.isEmpty()) return "مفيش رقم متحدد";
-        String text = rule.text == null ? "" : rule.text;
+        String text = action.text == null ? "" : action.text;
         SmsManager sm;
         if (rule.subId >= 0) {
             // the manager for that subscription, so the message leaves on the line he picked
@@ -143,7 +176,7 @@ public class Actions {
     private static MediaPlayer currentClip;
     private static final Clip.VolumeSteps volume = new Clip.VolumeSteps();
 
-    private static String clip(Context ctx, Rule rule) {
+    private static String clip(Context ctx, Action rule) {
         if (!Clip.hasClip(rule)) {
             PickLog.step(ctx, "play: this rule has no clip at all");
             return "مفيش مقطع متختار";

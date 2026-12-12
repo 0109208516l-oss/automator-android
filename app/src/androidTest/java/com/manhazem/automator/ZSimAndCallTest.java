@@ -36,8 +36,9 @@ public class ZSimAndCallTest {
         System.out.println("SIMS ON THIS EMULATOR: " + Helper.describeSims());
 
         Rule call = new Rule();
-        call.action = Rule.CALL;
-        call.target = "01001234567";
+        Action callAct = Action.of(Rule.CALL);
+        callAct.target = "01001234567";
+        call.actions.add(callAct);
         call.subId = 987654;                 // no such SIM
         call.simName = RuleEngine.simLabel(1);
         String callError = Actions.run(Helper.app(), call);
@@ -47,9 +48,10 @@ public class ZSimAndCallTest {
         assertTrue("the refusal says which SIM", callError.contains(RuleEngine.simLabel(1)));
 
         Rule sms = new Rule();
-        sms.action = Rule.SMS;
-        sms.target = "01001234567";
-        sms.text = "اختبار";
+        Action smsAct = Action.of(Rule.SMS);
+        smsAct.target = "01001234567";
+        smsAct.text = "اختبار";
+        sms.actions.add(smsAct);
         sms.subId = 987654;
         sms.simName = RuleEngine.simLabel(1);
         String smsError = Actions.run(Helper.app(), sms);
@@ -61,16 +63,18 @@ public class ZSimAndCallTest {
     @Test
     public void aCallOnThePhonesOwnDefaultLineIsAttemptedAndItsResultIsReported() {
         Rule call = new Rule();
-        call.action = Rule.CALL;
-        call.target = "01001234567";
+        Action callAct = Action.of(Rule.CALL);
+        callAct.target = "01001234567";
+        call.actions.add(callAct);
         call.subId = -1;                     // the phone's own default SIM
         String result = Actions.run(Helper.app(), call);
         System.out.println("CALL ON THE DEFAULT LINE RETURNED: " + (result == null ? "no error (the dialer opened)" : result));
 
         Rule sms = new Rule();
-        sms.action = Rule.SMS;
-        sms.target = "01001234567";
-        sms.text = "اختبار من التطبيق";
+        Action smsAct = Action.of(Rule.SMS);
+        smsAct.target = "01001234567";
+        smsAct.text = "اختبار من التطبيق";
+        sms.actions.add(smsAct);
         sms.subId = -1;
         String smsResult = Actions.run(Helper.app(), sms);
         System.out.println("SMS ON THE DEFAULT LINE RETURNED: " + (smsResult == null ? "no error" : smsResult));

@@ -12,6 +12,7 @@ public class RuleEngine {
         public int battery = -1;          // -1 = unknown
         public boolean charging = false;
         public boolean chargingKnown = false;
+        public boolean full = false;      // the phone says charging is finished, not merely plugged in
         public String missedCallNumber = null;  // set when a new missed call was seen
         public String missedCallId = null;
         public long nowMillis = 0L;
@@ -21,6 +22,12 @@ public class RuleEngine {
 
         public Snapshot battery(int level, boolean plugged) {
             this.battery = level; this.charging = plugged; this.chargingKnown = true; return this;
+        }
+
+        public Snapshot battery(int level, boolean plugged, boolean chargingComplete) {
+            battery(level, plugged);
+            this.full = chargingComplete;
+            return this;
         }
         public Snapshot missedCall(String number, String id) {
             this.missedCallNumber = number; this.missedCallId = id; return this;
@@ -60,7 +67,9 @@ public class RuleEngine {
 
     /** True when the rule's action needs a SIM to go out on. */
     public static boolean usesSim(Rule r) {
-        return r != null && (Rule.CALL.equals(r.action) || Rule.SMS.equals(r.action));
+        if (r == null || r.actions == null) return false;
+        for (Action a : r.actions) if (a.needsNumber()) return true;
+        return false;
     }
 
     /** A SIM he picked is not in the phone any more. Never dial on another line instead. */
@@ -76,6 +85,31 @@ public class RuleEngine {
     }
 
     /**
+     * The phone's own verdict that charging is finished. BatteryManager reports FULL; some phones drop to
+     * NOT_CHARGING once they stop topping up while still plugged at 100, which is the same thing to him.
+     * Plugged in and still charging is never "finished", whatever the level says.
+     */
+    public static final int STATUS_FULL = 5;             // BatteryManager.BATTERY_STATUS_FULL
+    public static final int STATUS_NOT_CHARGING = 4;     // BatteryManager.BATTERY_STATUS_NOT_CHARGING
+
+    public static boolean chargingComplete(int status, boolean plugged, int level) {
+        if (status == STATUS_FULL) return true;
+        return plugged && level >= 100 && status == STATUS_NOT_CHARGING;
+    }
+
+    /** A rule at the top of the range waits for the phone to say charging finished, not just that it is plugged. */
+    public static boolean needsChargingComplete(Rule r) {
+        return r != null && r.pct >= 100;
+    }
+
+    /** Does this reading meet the rule's battery condition right now? */
+    public static boolean batteryMet(Rule r, Snapshot s) {
+        if (r == null || s == null || s.battery < 0) return false;
+        if (s.battery != r.pct) return false;
+        return !needsChargingComplete(r) || s.full;
+    }
+
+    /**
      * Hands a rule the reading it starts from. A rule must never act on the very first reading it sees, but
      * that reading has to come from the state at the moment the rule starts existing, not from the next real
      * event: otherwise the first thing the phone really does (the charger going in, for example) would be
@@ -86,7 +120,7 @@ public class RuleEngine {
         if (Rule.BATTERY_BELOW.equals(r.trigger) || Rule.BATTERY_ABOVE.equals(r.trigger)) {
             if (r.primed || s.battery < 0) return;
             r.primed = true;
-            r.armed = s.battery != r.pct;
+            r.armed = !batteryMet(r, s);
             return;
         }
         if (Rule.CHARGER_ON.equals(r.trigger) || Rule.CHARGER_OFF.equals(r.trigger)) {
@@ -120,10 +154,12 @@ public class RuleEngine {
      * «البطارية توصل X»: fires the moment the level arrives at X, from above or from below, once. It arms
      * again as soon as the level moves off X, and the first reading a rule ever sees only records the state,
      * so a rule made while the phone already sits on X stays quiet until it leaves and comes back.
+     * At the top of the range X is 100 and the phone must also say charging is finished: a phone sitting at
+     * 100 with the charger still working is not there yet.
      */
     private static boolean batteryAt(Rule r, Snapshot s) {
         if (s.battery < 0) return false;
-        boolean met = s.battery == r.pct;
+        boolean met = batteryMet(r, s);
         if (!r.primed) {
             r.primed = true;
             r.armed = !met;               // already on the number: wait until it moves away first
@@ -134,7 +170,7 @@ public class RuleEngine {
             r.armed = false;              // fires once per arrival
             return true;
         }
-        r.armed = true;                   // moved off the number: ready for the next arrival
+        r.armed = true;                   // moved off the number (or charging is not finished): ready again
         return false;
     }
 

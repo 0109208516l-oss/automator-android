@@ -39,7 +39,7 @@ public class A5TimeRuleBackgroundTest {
         r.trigger = Rule.TIME;
         r.minuteOfDay = minutesFromMidnightPlus(1);
         r.daily = false;                 // one shot, so it cannot fire twice and fool the test
-        r.action = Rule.SOUND;
+        r.actions.add(Action.of(Rule.SOUND));
         new RuleStore(Helper.app()).put(r);
         System.out.println("TIME RULE SET FOR MINUTE " + r.minuteOfDay + " (one minute ahead)");
     }

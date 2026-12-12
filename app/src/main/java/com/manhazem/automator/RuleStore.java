@@ -15,6 +15,8 @@ public class RuleStore {
     private static final String KEY = "rules";
     private static final String KEY_WATCH = "watch_on";
     private static final String KEY_RUNS = "runs";
+    private static final String KEY_REPAIR_100 = "repaired_battery_100";
+    private static final String KEY_REPAIR_NOTICE = "repair_notice";
 
     private final SharedPreferences prefs;
 
@@ -31,7 +33,39 @@ public class RuleStore {
             for (int i = 0; i < arr.length(); i++) out.add(Rule.fromJson(arr.getJSONObject(i)));
         } catch (Exception ignored) {
         }
-        return out;
+        return repairOnce(out);
+    }
+
+    /**
+     * One time only: a rule the old «ترجع فوق 99» wording left sitting on 99% was always meant to run when the
+     * phone reaches 100 and finishes charging. He said so in his own words, so it is put right here, once,
+     * and he is told on the screen that it happened.
+     */
+    private synchronized List<Rule> repairOnce(List<Rule> rules) {
+        if (prefs.getBoolean(KEY_REPAIR_100, false)) return rules;
+        boolean changed = false;
+        for (Rule r : rules) {
+            boolean battery = Rule.BATTERY_BELOW.equals(r.trigger) || Rule.BATTERY_ABOVE.equals(r.trigger);
+            if (battery && r.pct == 99) {
+                r.pct = 100;
+                r.primed = false;      // read the phone's state again before it may fire
+                r.armed = true;
+                changed = true;
+            }
+        }
+        prefs.edit().putBoolean(KEY_REPAIR_100, true).apply();
+        if (changed) {
+            save(rules);
+            prefs.edit().putBoolean(KEY_REPAIR_NOTICE, true).apply();
+        }
+        return rules;
+    }
+
+    /** True once, so the screen can say plainly that a rule's number was put right. */
+    public synchronized boolean takeRepairNotice() {
+        boolean on = prefs.getBoolean(KEY_REPAIR_NOTICE, false);
+        if (on) prefs.edit().putBoolean(KEY_REPAIR_NOTICE, false).apply();
+        return on;
     }
 
     public synchronized void save(List<Rule> rules) {

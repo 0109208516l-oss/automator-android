@@ -30,8 +30,9 @@ public class RuleEngineTest {
         r.primed = true;        // these checks are about an established rule, not the first reading
         r.trigger = kind;
         r.pct = pct;
-        r.action = Rule.CALL;
-        r.target = "01001234567";
+        Action act = Action.of(Rule.CALL);
+        act.target = "01001234567";
+        r.actions.add(act);
         return r;
     }
 
@@ -73,8 +74,8 @@ public class RuleEngineTest {
         check("battery: fires again after moving away and coming back", rec2.fired.size() == 2, "fired " + rec2.fired.size());
 
         // 3. charger: the first reading only records state, then real changes fire
-        Rule on = new Rule(); on.trigger = Rule.CHARGER_ON; on.action = Rule.SOUND;
-        Rule off = new Rule(); off.trigger = Rule.CHARGER_OFF; off.action = Rule.VIBRATE;
+        Rule on = new Rule(); on.trigger = Rule.CHARGER_ON; on.actions.add(Action.of(Rule.SOUND));
+        Rule off = new Rule(); off.trigger = Rule.CHARGER_OFF; off.actions.add(Action.of(Rule.VIBRATE));
         Recorder rec3 = new Recorder();
         List<Rule> three = new ArrayList<>(); three.add(on); three.add(off);
         RuleEngine.runAll(three, at("2026-12-11", 9, 0).battery(50, true), rec3, 1L);
@@ -92,8 +93,9 @@ public class RuleEngineTest {
         Rule call = new Rule();
         call.trigger = Rule.MISSED_CALL;
         call.number = "+20 100 123 4567";
-        call.action = Rule.SMS;
-        call.target = "01001234567";
+        Action smsAct = Action.of(Rule.SMS);
+        smsAct.target = "01001234567";
+        call.actions.add(smsAct);
         Recorder rec4 = new Recorder();
         List<Rule> four = new ArrayList<>(); four.add(call);
         RuleEngine.runAll(four, at("2026-12-11", 9, 0).missedCall("0100 123 4567", "call-1"), rec4, 1L);
@@ -105,7 +107,7 @@ public class RuleEngineTest {
         RuleEngine.runAll(four, at("2026-12-11", 9, 3).missedCall("01001234567", "call-3"), rec4, 4L);
         check("missed call: a new call from the same number fires", rec4.fired.size() == 2, "fired " + rec4.fired.size());
 
-        Rule any = new Rule(); any.trigger = Rule.MISSED_CALL; any.number = ""; any.action = Rule.SOUND;
+        Rule any = new Rule(); any.trigger = Rule.MISSED_CALL; any.number = ""; any.actions.add(Action.of(Rule.SOUND));
         Recorder rec4b = new Recorder();
         List<Rule> fourb = new ArrayList<>(); fourb.add(any);
         RuleEngine.runAll(fourb, at("2026-12-11", 9, 0).missedCall("0223456789", "c-1"), rec4b, 1L);
@@ -117,7 +119,7 @@ public class RuleEngineTest {
                 !RuleEngine.numberMatches("01001234567", "01001234568"), "matched wrongly");
 
         // 5. time rule: once a day, not twice, and it does not fire hours late
-        Rule time = new Rule(); time.trigger = Rule.TIME; time.minuteOfDay = 7 * 60; time.action = Rule.SOUND;
+        Rule time = new Rule(); time.trigger = Rule.TIME; time.minuteOfDay = 7 * 60; time.actions.add(Action.of(Rule.SOUND));
         Recorder rec5 = new Recorder();
         List<Rule> five = new ArrayList<>(); five.add(time);
         RuleEngine.runAll(five, at("2026-12-11", 6, 59), rec5, 1L);
@@ -130,7 +132,7 @@ public class RuleEngineTest {
         RuleEngine.runAll(five, at("2026-12-12", 7, 0), rec5, 5L);
         check("time: fires again the next day", rec5.fired.size() == 2, "fired " + rec5.fired.size());
 
-        Rule late = new Rule(); late.trigger = Rule.TIME; late.minuteOfDay = 7 * 60; late.action = Rule.SOUND;
+        Rule late = new Rule(); late.trigger = Rule.TIME; late.minuteOfDay = 7 * 60; late.actions.add(Action.of(Rule.SOUND));
         Recorder rec5b = new Recorder();
         List<Rule> fiveb = new ArrayList<>(); fiveb.add(late);
         RuleEngine.runAll(fiveb, at("2026-12-11", 23, 0), rec5b, 1L);
@@ -138,7 +140,7 @@ public class RuleEngineTest {
         RuleEngine.runAll(fiveb, at("2026-12-11", 23, 30), rec5b, 2L);
         check("time: the missed day is not retried later", rec5b.fired.isEmpty(), "fired " + rec5b.fired.size());
 
-        Rule once = new Rule(); once.trigger = Rule.TIME; once.minuteOfDay = 7 * 60; once.daily = false; once.action = Rule.SOUND;
+        Rule once = new Rule(); once.trigger = Rule.TIME; once.minuteOfDay = 7 * 60; once.daily = false; once.actions.add(Action.of(Rule.SOUND));
         Recorder rec5c = new Recorder();
         List<Rule> fivec = new ArrayList<>(); fivec.add(once);
         RuleEngine.runAll(fivec, at("2026-12-11", 7, 0), rec5c, 1L);
@@ -206,7 +208,7 @@ public class RuleEngineTest {
         twoSims.activeSubs = new int[]{1, 2};
 
         Rule callOnSim2 = batteryRule(Rule.BATTERY_BELOW, 10);
-        callOnSim2.action = Rule.CALL;
+        callOnSim2.actions.add(Action.of(Rule.CALL));
         callOnSim2.subId = 2;
         callOnSim2.simName = "الشريحة ٢";
         Recorder recCallSim = new Recorder();
@@ -215,21 +217,25 @@ public class RuleEngineTest {
                 recCallSim.fired.size() == 1 && recCallSim.fired.get(0).subId == 2,
                 recCallSim.fired.isEmpty() ? "nothing fired" : ("subId " + recCallSim.fired.get(0).subId));
 
-        Rule smsOnSim2 = batteryRule(Rule.BATTERY_BELOW, 10);
-        smsOnSim2.action = Rule.SMS;
-        smsOnSim2.text = "أنا هنا";
+        Rule smsOnSim2 = new Rule();
+        smsOnSim2.primed = true;
+        smsOnSim2.trigger = Rule.BATTERY_BELOW;
+        smsOnSim2.pct = 10;
+        Action smsAct2 = Action.of(Rule.SMS);
+        smsAct2.text = "أنا هنا";
+        smsOnSim2.actions.add(smsAct2);
         smsOnSim2.subId = 2;
         smsOnSim2.simName = "الشريحة ٢";
         Recorder recSmsSim = new Recorder();
         RuleEngine.runAll(new ArrayList<Rule>(java.util.Arrays.asList(smsOnSim2)), twoSims, recSmsSim, 5L);
         check("chosen SIM is the one the sms goes out on",
                 recSmsSim.fired.size() == 1 && recSmsSim.fired.get(0).subId == 2
-                        && "أنا هنا".equals(recSmsSim.fired.get(0).text),
+                        && "أنا هنا".equals(recSmsSim.fired.get(0).actions.get(0).text),
                 recSmsSim.fired.isEmpty() ? "nothing fired" : ("subId " + recSmsSim.fired.get(0).subId));
 
         // 11. a SIM he picked that is gone: say so, never dial on another line
         Rule gone = batteryRule(Rule.BATTERY_BELOW, 10);
-        gone.action = Rule.CALL;
+        gone.actions.add(Action.of(Rule.CALL));
         gone.subId = 2;
         gone.simName = "الشريحة ٢";
         RuleEngine.Snapshot onlySim1 = at("2026-12-11", 9, 0).battery(10, false);
@@ -248,7 +254,7 @@ public class RuleEngineTest {
 
         // 12. no SIM picked means the phone's own default, and that still runs
         Rule anySim = batteryRule(Rule.BATTERY_BELOW, 10);
-        anySim.action = Rule.CALL;
+        anySim.actions.add(Action.of(Rule.CALL));
         anySim.subId = -1;
         Recorder recAny = new Recorder();
         RuleEngine.runAll(new ArrayList<Rule>(java.util.Arrays.asList(anySim)), twoSims, recAny, 9L);
@@ -258,7 +264,7 @@ public class RuleEngineTest {
 
         // 13. when the SIM list cannot be read we must not block the rule
         Rule unknown = batteryRule(Rule.BATTERY_BELOW, 10);
-        unknown.action = Rule.CALL;
+        unknown.actions.add(Action.of(Rule.CALL));
         unknown.subId = 2;
         Recorder recUnknown = new Recorder();
         RuleEngine.Snapshot noList = at("2026-12-11", 9, 0).battery(10, false);
@@ -269,8 +275,9 @@ public class RuleEngineTest {
 
         // 14. the card shows which SIM, and the choice survives a save and a reload
         Rule shown = new Rule();
-        shown.action = Rule.CALL;
-        shown.target = "01001234567";
+        Action shownAct = Action.of(Rule.CALL);
+        shownAct.target = "01001234567";
+        shown.actions.add(shownAct);
         shown.simName = "الشريحة ٢";
         shown.subId = 4;
         Rule shownBack = null;

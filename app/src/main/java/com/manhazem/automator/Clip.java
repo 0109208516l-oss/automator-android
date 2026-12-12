@@ -10,10 +10,17 @@ public class Clip {
     /** A long file must not play forever. One minute, then it stops and the volume goes back. */
     public static final long MAX_MS = 60000L;
 
+    public static boolean hasClip(Action a) {
+        if (a == null) return false;
+        if (a.clipPath != null && !a.clipPath.isEmpty()) return true;      // the app's own copy
+        return a.clipUri != null && !a.clipUri.isEmpty();                  // an old rule, before the copy existed
+    }
+
+    /** True when any of the rule's actions plays his own file. */
     public static boolean hasClip(Rule r) {
-        if (r == null) return false;
-        if (r.clipPath != null && !r.clipPath.isEmpty()) return true;      // the app's own copy
-        return r.clipUri != null && !r.clipUri.isEmpty();                  // an old rule, before the copy existed
+        if (r == null || r.actions == null) return false;
+        for (Action a : r.actions) if (a.playsHisClip() || hasClip(a)) return true;
+        return false;
     }
 
     /** The picker hands back a content:// uri; older files come back as file://. */
@@ -31,10 +38,10 @@ public class Clip {
      * Said on the rule when the app cannot open the clip it plays any more. The file itself is usually still
      * on the phone: what broke is the app's hold on where it was, so the words must not claim it is gone.
      */
-    public static String unreadableMessage(Rule r) {
-        String name = (r == null || r.clipName == null || r.clipName.isEmpty())
+    public static String unreadableMessage(Action a) {
+        String name = (a == null || a.clipName == null || a.clipName.isEmpty())
                 ? "المقطع اللي اخترته"
-                : "«" + r.clipName + "»";
+                : "«" + a.clipName + "»";
         return name + ": مش قادر أفتحه. القاعدة لسه بتشاور على الملف القديم، اختار المقطع تاني من الكارت.";
     }
 
@@ -59,10 +66,17 @@ public class Clip {
      * Whether the card must offer the one-tap fix: a rule that plays his own clip, has one on record, and
      * neither the app's copy nor the file the rule still points at can be opened right now.
      */
+    public static boolean needsRepick(Action a, boolean clipOpenable) {
+        if (a == null) return false;
+        boolean playsHisClip = Rule.SOUND.equals(a.type) || Rule.CLIP.equals(a.type);
+        return playsHisClip && hasClip(a) && !clipOpenable;
+    }
+
+    /** True when any action of the rule is a clip the app cannot open right now. */
     public static boolean needsRepick(Rule r, boolean clipOpenable) {
-        if (r == null) return false;
-        boolean playsHisClip = Rule.SOUND.equals(r.action) || Rule.CLIP.equals(r.action);
-        return playsHisClip && hasClip(r) && !clipOpenable;
+        if (r == null || r.actions == null) return false;
+        for (Action a : r.actions) if (needsRepick(a, clipOpenable)) return true;
+        return false;
     }
 
     /**

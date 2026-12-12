@@ -51,14 +51,14 @@ public class MainActivity extends Activity {
     private static final String[] ACTIONS = {Rule.CALL, Rule.SMS, Rule.SOUND, Rule.VIBRATE};
 
     private static final int PICK_CLIP = 4242;
+    private static final int MAX_ACTIONS = 3;      // one, two or three things per rule, his words
     private static final String PICK_TAG = "AutomatorPick";
     private AlertDialog formDialog;        // kept so the form is still there when the picker comes back
-    private TextView clipHint;             // the form's own line when there is no picker to open
-    private String pickedClipUri = "";
-    private String pickedClipName = "";
-    private String pickedClipPath = "";
     private String pickingForRule = "";     // set when he is fixing an existing rule from its card
-    private Button clipBtnRef;
+    private int pickingForAction = -1;      // which of the rule's actions the pick is for, -1 = the form
+    private final java.util.List<Action> draft = new java.util.ArrayList<>();   // the actions in the open form
+    private LinearLayout actionsBox;
+    private Runnable updatePreview = null;
 
     private RuleStore store;
     private LinearLayout rulesBox;
@@ -205,6 +205,14 @@ public class MainActivity extends Activity {
             notice.setPadding(0, dp(6), 0, dp(6));
             rulesBox.addView(notice);
         }
+        if (store.takeRepairNotice()) {
+            // said plainly, because a rule's number changed and he has to know why
+            TextView fixed = text("قاعدة البطارية كانت واقفة على 99%. ظبطتها على 100% مع اكتمال الشحن، "
+                    + "لأن ده اللي انت عايزه: تشتغل لما البطارية تخلص شحن، مش وهي بتتشحن.",
+                    13, 0xFF1B6E4A, Typeface.NORMAL);
+            fixed.setPadding(0, dp(6), 0, dp(6));
+            rulesBox.addView(fixed);
+        }
         List<String> ran = store.recentRuns();
         if (!ran.isEmpty()) {
             LinearLayout did = card();
@@ -233,28 +241,41 @@ public class MainActivity extends Activity {
         if (r.title != null && !r.title.isEmpty()) {
             row.addView(text(r.title, 15, INK, Typeface.BOLD));
         }
-        row.addView(text(r.describe(), 15, INK, Typeface.NORMAL));
-        boolean clipOpenable = clipOpenable(r);
-        if (Clip.needsRepick(r, clipOpenable)) {
-            TextView fixLine = text(Clip.repickLine(), 13, 0xFFB3261E, Typeface.NORMAL);
-            fixLine.setPadding(0, dp(6), 0, dp(6));
-            row.addView(fixLine);
-            Button fix = new Button(this);
-            fix.setText(Clip.REPICK_BUTTON);
-            fix.setAllCaps(false);
-            fix.setTextSize(15);
-            fix.setTextColor(0xFFFFFFFF);
-            fix.setBackgroundColor(ACCENT);
-            fix.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    pickingForRule = r.id;
-                    PickLog.step(MainActivity.this, "he tapped «" + Clip.REPICK_BUTTON + "» on the card of rule " + r.id);
-                    pickClip();
-                }
-            });
-            row.addView(fix);
+        // the condition on top, then each thing it does under it
+        row.addView(text(Rule.describeTrigger(r), 15, INK, Typeface.NORMAL));
+        java.util.List<String> lines = Rule.describeActionLines(r);
+        for (int i = 0; i < lines.size(); i++) {
+            TextView line = text("• " + lines.get(i), 15, INK, Typeface.NORMAL);
+            line.setPadding(dp(6), dp(2), 0, 0);
+            row.addView(line);
+            final int index = i;
+            if (r.actions != null && i < r.actions.size() && Clip.needsRepick(r.actions.get(i), clipOpenable(r.actions.get(i)))) {
+                TextView fixLine = text(Clip.repickLine(), 13, 0xFFB3261E, Typeface.NORMAL);
+                fixLine.setPadding(dp(6), dp(6), 0, dp(6));
+                row.addView(fixLine);
+                Button fix = new Button(this);
+                fix.setText(Clip.REPICK_BUTTON);
+                fix.setAllCaps(false);
+                fix.setTextSize(15);
+                fix.setTextColor(0xFFFFFFFF);
+                fix.setBackgroundColor(ACCENT);
+                fix.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        pickingForRule = r.id;
+                        pickingForAction = index;
+                        PickLog.step(MainActivity.this, "he tapped «" + Clip.REPICK_BUTTON + "» on the card of rule " + r.id
+                                + " for its action " + index);
+                        pickClip();
+                    }
+                });
+                row.addView(fix);
+            }
         }
-        if (Rule.SOUND.equals(r.action) || Rule.CLIP.equals(r.action)) {
+        boolean hasSound = false;
+        if (r.actions != null) for (Action a : r.actions) {
+            if (Rule.SOUND.equals(a.type) || Rule.CLIP.equals(a.type)) hasSound = true;
+        }
+        if (hasSound) {
             Button tryIt = compactButton("جرّب الصوت دلوقتي");
             tryIt.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { testClip(r); }
@@ -324,10 +345,10 @@ public class MainActivity extends Activity {
 
     private void editRule(final Rule existing) {
         final Rule r = existing == null ? new Rule() : existing;
-        pickedClipUri = r.clipUri == null ? "" : r.clipUri;
-        pickedClipName = r.clipName == null ? "" : r.clipName;
-        pickedClipPath = r.clipPath == null ? "" : r.clipPath;
+        draft.clear();
+        if (r.actions != null) for (Action a : r.actions) draft.add(a.copy());
         pickingForRule = "";
+        pickingForAction = -1;
 
         LinearLayout box = column();
         box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -373,39 +394,58 @@ public class MainActivity extends Activity {
         timeRow.addView(daily);
         box.addView(timeRow);
 
+        // ---- the actions: he adds them himself, up to three, and any of them can go ----
         box.addView(label("اعمل إيه؟"));
-        final Spinner action = new Spinner(this);
-        action.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, ACTION_LABELS));
-        action.setSelection(indexOf(ACTIONS, r.action));
-        box.addView(action);
+        actionsBox = column();
+        box.addView(actionsBox);
+        Button addAction = compactButton("إضافة فعل");
+        addAction.setTextColor(INK);
+        addAction.setBackgroundColor(CARD);
+        addAction.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (draft.size() >= MAX_ACTIONS) {
+                    Toast.makeText(MainActivity.this, "تلات أفعال كفاية للقاعدة الواحدة", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                draft.add(new Action());
+                renderActions();
+            }
+        });
+        box.addView(addAction);
 
-        // «يعمل صوت» has two ways: the sound inside the app, or a file from his phone
-        final LinearLayout soundRow = column();
-        final android.widget.RadioGroup soundGroup = new android.widget.RadioGroup(this);
-        soundGroup.setOrientation(LinearLayout.VERTICAL);
-        final android.widget.RadioButton builtinSound = new android.widget.RadioButton(this);
-        builtinSound.setId(3001);
-        builtinSound.setText("الصوت اللي في التطبيق");
-        builtinSound.setTextSize(15);
-        final android.widget.RadioButton myClip = new android.widget.RadioButton(this);
-        myClip.setId(3002);
-        myClip.setText("مقطع من تليفوني");
-        myClip.setTextSize(15);
-        soundGroup.addView(builtinSound);
-        soundGroup.addView(myClip);
-        boolean hasClipNow = r.clipUri != null && !r.clipUri.isEmpty();
-        soundGroup.check(hasClipNow ? 3002 : 3001);
-        soundRow.addView(label("أنهي صوت؟"));
-        soundRow.addView(soundGroup);
-        box.addView(soundRow);
+        final TextView preview = text("", 15, INK, Typeface.BOLD);
+        preview.setPadding(0, dp(6), 0, dp(8));
+        box.addView(preview, 0);
 
-        final LinearLayout targetRow = column();
-        targetRow.addView(label("رقم يتصل بيه أو يبعتله"));
-        final EditText target = field(targetRow, "", r.target, InputType.TYPE_CLASS_PHONE);
-        target.setTag("rule-target");
-        box.addView(targetRow);
+        final String[] simShown = {r.simName == null ? "" : r.simName};
 
-        // SIM choice: only when the phone really has more than one, and only for call or sms
+        updatePreview = new Runnable() {
+            @Override public void run() {
+                Rule shown = new Rule();
+                shown.trigger = TRIGGERS[trigger.getSelectedItemPosition()];
+                int value = 10;
+                try { value = Integer.parseInt(RuleEngine.digits(pct.getText().toString().trim())); } catch (Throwable ignored) { }
+                shown.pct = value;
+                shown.number = number.getText().toString().trim();
+                shown.minuteOfDay = picked[0];
+                shown.daily = daily.isChecked();
+                shown.simName = simShown[0];
+                shown.actions = draft;
+                preview.setText(Rule.describeTrigger(shown) + " → " + Rule.describeAction(shown));
+            }
+        };
+
+        final Runnable sync = new Runnable() {
+            @Override public void run() {
+                String t = TRIGGERS[trigger.getSelectedItemPosition()];
+                pctRow.setVisibility(Rule.BATTERY_BELOW.equals(t) || Rule.BATTERY_ABOVE.equals(t) ? View.VISIBLE : View.GONE);
+                numberRow.setVisibility(Rule.MISSED_CALL.equals(t) ? View.VISIBLE : View.GONE);
+                timeRow.setVisibility(Rule.TIME.equals(t) ? View.VISIBLE : View.GONE);
+                updatePreview.run();
+            }
+        };
+
+        // the SIM choice belongs to the whole rule: every call and message in it goes out on that line
         final java.util.List<Sims.Info> sims = Sims.active(this);
         final int simCount = sims == null ? 0 : sims.size();
         final LinearLayout simBox = column();
@@ -431,6 +471,15 @@ public class MainActivity extends Activity {
                 }
             }
             simGroup.check(checkedId);
+            simGroup.setOnCheckedChangeListener(new android.widget.RadioGroup.OnCheckedChangeListener() {
+                @Override public void onCheckedChanged(android.widget.RadioGroup g, int id) {
+                    int i = id - 2000;
+                    if (i >= 0 && i < simCount) {
+                        simShown[0] = RuleEngine.simLabel(i);
+                        updatePreview.run();
+                    }
+                }
+            });
             simBox.addView(simGroup);
         } else if (!granted(Manifest.permission.READ_PHONE_STATE)) {
             // no permission to look: say why there is no SIM choice instead of hiding it silently
@@ -440,86 +489,20 @@ public class MainActivity extends Activity {
         }
         box.addView(simBox);
 
-        final LinearLayout msgRow = column();
-        msgRow.addView(label("نص الرسالة"));
-        final EditText msg = field(msgRow, "", r.text, InputType.TYPE_CLASS_TEXT);
-        box.addView(msgRow);
-
-        // his own sound file: the system picker, and the app keeps read access across reboots
-        final LinearLayout clipRow = column();
-        clipRow.addView(label("المقطع"));
-        final Button clipBtn = new Button(this);
-        clipBtnRef = clipBtn;
-        clipBtn.setAllCaps(false);
-        clipBtn.setText(pickedClipName.isEmpty() ? "اختار مقطع من التليفون"
-                : (ClipStore.exists(pickedClipPath) ? "المقطع: " + pickedClipName : "اختار مقطع من التليفون"));
-        clipBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { pickClip(); }
-        });
-        clipRow.addView(clipBtn);
-        clipHint = text("", 12, 0xFFB3261E, Typeface.NORMAL);
-        clipHint.setVisibility(View.GONE);
-        clipHint.setPadding(0, dp(4), 0, 0);
-        clipRow.addView(clipHint);
-        box.addView(clipRow);
-
-        final TextView preview = text("", 15, INK, Typeface.BOLD);
-        preview.setPadding(0, dp(4), 0, dp(8));
-        box.addView(preview, 0);
-
-        final Runnable updatePreview = new Runnable() {
-            @Override public void run() {
-                Rule shown = new Rule();
-                shown.trigger = TRIGGERS[trigger.getSelectedItemPosition()];
-                int value = 10;
-                try { value = Integer.parseInt(RuleEngine.digits(pct.getText().toString().trim())); } catch (Throwable ignored) { }
-                shown.pct = value;
-                shown.number = number.getText().toString().trim();
-                shown.minuteOfDay = picked[0];
-                shown.daily = daily.isChecked();
-                shown.action = ACTIONS[action.getSelectedItemPosition()];
-                shown.target = target.getText().toString().trim();
-                boolean wantsClip = Rule.SOUND.equals(shown.action) && soundGroup.getCheckedRadioButtonId() == 3002;
-                shown.clipName = wantsClip ? pickedClipName : "";
-                shown.clipPath = wantsClip ? pickedClipPath : "";
-                preview.setText(Rule.describeTrigger(shown) + " → " + Rule.describeAction(shown));
-            }
-        };
-
-        final Runnable sync = new Runnable() {
-            @Override public void run() {
-                String t = TRIGGERS[trigger.getSelectedItemPosition()];
-                pctRow.setVisibility(Rule.BATTERY_BELOW.equals(t) || Rule.BATTERY_ABOVE.equals(t) ? View.VISIBLE : View.GONE);
-                numberRow.setVisibility(Rule.MISSED_CALL.equals(t) ? View.VISIBLE : View.GONE);
-                timeRow.setVisibility(Rule.TIME.equals(t) ? View.VISIBLE : View.GONE);
-                String a = ACTIONS[action.getSelectedItemPosition()];
-                targetRow.setVisibility(Rule.CALL.equals(a) || Rule.SMS.equals(a) ? View.VISIBLE : View.GONE);
-                msgRow.setVisibility(Rule.SMS.equals(a) ? View.VISIBLE : View.GONE);
-                simBox.setVisibility(Rule.CALL.equals(a) || Rule.SMS.equals(a) ? View.VISIBLE : View.GONE);
-                soundRow.setVisibility(Rule.SOUND.equals(a) ? View.VISIBLE : View.GONE);
-                boolean wantsClip = Rule.SOUND.equals(a) && soundGroup.getCheckedRadioButtonId() == 3002;
-                clipRow.setVisibility(wantsClip ? View.VISIBLE : View.GONE);
-                updatePreview.run();
-            }
-        };
         android.widget.AdapterView.OnItemSelectedListener sel = new android.widget.AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(android.widget.AdapterView<?> p, View v, int pos, long id) { sync.run(); }
             @Override public void onNothingSelected(android.widget.AdapterView<?> p) { }
         };
         trigger.setOnItemSelectedListener(sel);
-        action.setOnItemSelectedListener(sel);
-        soundGroup.setOnCheckedChangeListener(new android.widget.RadioGroup.OnCheckedChangeListener() {
-            @Override public void onCheckedChanged(android.widget.RadioGroup g, int checkedId) { sync.run(); }
-        });
         android.text.TextWatcher watcher = new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s2, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s2, int start, int before, int count) { }
-            @Override public void afterTextChanged(android.text.Editable e) { updatePreview.run(); }
+            @Override public void afterTextChanged(android.text.Editable e) { if (updatePreview != null) updatePreview.run(); }
         };
         pct.addTextChangedListener(watcher);
         number.addTextChangedListener(watcher);
-        target.addTextChangedListener(watcher);
-        msg.addTextChangedListener(watcher);
+
+        renderActions();
         sync.run();
 
         ScrollView sc = new ScrollView(this);
@@ -531,10 +514,8 @@ public class MainActivity extends Activity {
                 .setPositiveButton("احفظ", new android.content.DialogInterface.OnClickListener() {
                     @Override public void onClick(android.content.DialogInterface d, int w) {
                         String t = TRIGGERS[trigger.getSelectedItemPosition()];
-                        String a = ACTIONS[action.getSelectedItemPosition()];
-                        String pctText = pct.getText().toString().trim();
                         int value = 10;
-                        try { value = Integer.parseInt(RuleEngine.digits(pctText)); } catch (Throwable ignored) { }
+                        try { value = Integer.parseInt(RuleEngine.digits(pct.getText().toString().trim())); } catch (Throwable ignored) { }
                         if (Rule.BATTERY_BELOW.equals(t) && value < 1) {
                             Toast.makeText(MainActivity.this, "النسبة لازم تكون أكبر من صفر", Toast.LENGTH_LONG).show();
                             return;
@@ -543,14 +524,20 @@ public class MainActivity extends Activity {
                             Toast.makeText(MainActivity.this, "اكتب نسبة من 1 لـ 100", Toast.LENGTH_LONG).show();
                             return;
                         }
-                        boolean wantsClip = Rule.SOUND.equals(a) && soundGroup.getCheckedRadioButtonId() == 3002;
-                        if (wantsClip && !Clip.hasClip(pickedClipUri.isEmpty() ? null : ruleWithClip(pickedClipUri))) {
-                            Toast.makeText(MainActivity.this, "اختار مقطع الأول", Toast.LENGTH_LONG).show();
+                        if (draft.isEmpty()) {
+                            Toast.makeText(MainActivity.this, "ضيف فعل الأول: دوس «إضافة فعل»", Toast.LENGTH_LONG).show();
                             return;
                         }
-                        if ((Rule.CALL.equals(a) || Rule.SMS.equals(a)) && RuleEngine.digits(target.getText().toString()).isEmpty()) {
-                            Toast.makeText(MainActivity.this, "اكتب الرقم اللي هيترن عليه أو يتبعتله", Toast.LENGTH_LONG).show();
-                            return;
+                        for (Action a : draft) {
+                            if (a.needsNumber() && RuleEngine.digits(a.target).isEmpty()) {
+                                Toast.makeText(MainActivity.this, "اكتب الرقم في كل فعل محتاج رقم", Toast.LENGTH_LONG).show();
+                                return;
+                            }
+                            if ((Rule.SOUND.equals(a.type) || Rule.CLIP.equals(a.type)) && a.hasClip()
+                                    && !ClipStore.exists(a.clipPath)) {
+                                Toast.makeText(MainActivity.this, "المقطع ده التطبيق مش قادر يفتحه. اختاره تاني.", Toast.LENGTH_LONG).show();
+                                return;
+                            }
                         }
                         r.title = name.getText().toString().trim();
                         r.trigger = t;
@@ -558,20 +545,20 @@ public class MainActivity extends Activity {
                         r.number = number.getText().toString().trim();
                         r.minuteOfDay = picked[0];
                         r.daily = daily.isChecked();
-                        r.action = a;
-                        r.target = target.getText().toString().trim();
-                        r.text = msg.getText().toString();
-                        String oldPath = r.clipPath == null ? "" : r.clipPath;
-                        r.clipUri = wantsClip ? pickedClipUri : "";
-                        r.clipName = wantsClip ? pickedClipName : "";
-                        r.clipPath = wantsClip ? pickedClipPath : "";
-                        if (!oldPath.isEmpty() && !oldPath.equals(r.clipPath)) ClipStore.delete(oldPath);
-                        if (RuleEngine.showSimChoice(simCount) && (Rule.CALL.equals(a) || Rule.SMS.equals(a))) {
-                            int picked = simGroup.getCheckedRadioButtonId() - 2000;
-                            if (picked < 0 || picked >= simCount) picked = 0;
-                            Sims.Info info = sims.get(picked);
+                        // a clip that belonged to an action he removed goes with it
+                        java.util.List<String> kept = new ArrayList<>();
+                        for (Action a : draft) if (!a.clipPath.isEmpty()) kept.add(a.clipPath);
+                        if (r.actions != null) for (Action old : r.actions) {
+                            if (!old.clipPath.isEmpty() && !kept.contains(old.clipPath)) ClipStore.delete(old.clipPath);
+                        }
+                        r.actions = new ArrayList<>();
+                        for (Action a : draft) r.actions.add(a.copy());
+                        if (RuleEngine.showSimChoice(simCount) && RuleEngine.usesSim(r)) {
+                            int pickedSim = simGroup.getCheckedRadioButtonId() - 2000;
+                            if (pickedSim < 0 || pickedSim >= simCount) pickedSim = 0;
+                            Sims.Info info = sims.get(pickedSim);
                             r.subId = info.subId;
-                            r.simName = RuleEngine.simLabel(picked);
+                            r.simName = RuleEngine.simLabel(pickedSim);
                             r.simCarrier = info.carrier == null ? "" : info.carrier;
                         } else {
                             r.subId = -1;          // one SIM or none: the phone's own default
@@ -580,6 +567,7 @@ public class MainActivity extends Activity {
                         }
                         r.armed = true;
                         r.primed = false;      // the first reading after saving only records the state
+                        r.lastError = "";
                         store.put(r);
                         refresh();
                         tellService();
@@ -590,6 +578,96 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    /** Draws the actions he has added so far, in order, each with its own fields. */
+    private void renderActions() {
+        if (actionsBox == null) return;
+        actionsBox.removeAllViews();
+        for (int i = 0; i < draft.size(); i++) actionsBox.addView(actionRow(draft.get(i), i));
+        if (updatePreview != null) updatePreview.run();
+    }
+
+    private View actionRow(final Action a, final int index) {
+        LinearLayout box = column();
+        box.setBackgroundColor(0xFFEDF1EF);
+        box.setPadding(dp(10), dp(8), dp(10), dp(8));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(8);
+        box.setLayoutParams(lp);
+        box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        TextView which = text("فعل " + (char) ('\u0660' + (index + 1)), 14, INK, Typeface.BOLD);
+        head.addView(which);
+        Button del = compactButton("امسح");
+        del.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (index < draft.size()) draft.remove(index);
+                renderActions();
+            }
+        });
+        head.addView(del);
+        box.addView(head);
+
+        final Spinner type = new Spinner(this);
+        type.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, ACTION_LABELS));
+        type.setSelection(indexOf(ACTIONS, a.type));
+        box.addView(type);
+
+        final LinearLayout targetRow = column();
+        targetRow.addView(label("رقم يتصل بيه أو يبعتله"));
+        final EditText target = field(targetRow, "", a.target, InputType.TYPE_CLASS_PHONE);
+        box.addView(targetRow);
+
+        final LinearLayout msgRow = column();
+        msgRow.addView(label("نص الرسالة"));
+        final EditText msg = field(msgRow, "", a.text, InputType.TYPE_CLASS_TEXT);
+        box.addView(msgRow);
+
+        final LinearLayout clipRow = column();
+        clipRow.addView(label("المقطع"));
+        final Button clipBtn = new Button(this);
+        clipBtn.setAllCaps(false);
+        clipBtn.setText(a.hasClip() ? "المقطع: " + a.clipName : "اختار مقطع من التليفون");
+        clipBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                pickingForAction = index;
+                pickClip();
+            }
+        });
+        clipRow.addView(clipBtn);
+        box.addView(clipRow);
+
+        final Runnable syncRow = new Runnable() {
+            @Override public void run() {
+                a.type = ACTIONS[type.getSelectedItemPosition()];
+                targetRow.setVisibility(a.needsNumber() ? View.VISIBLE : View.GONE);
+                msgRow.setVisibility(Rule.SMS.equals(a.type) ? View.VISIBLE : View.GONE);
+                clipRow.setVisibility(Rule.SOUND.equals(a.type) ? View.VISIBLE : View.GONE);
+                if (updatePreview != null) updatePreview.run();
+            }
+        };
+        type.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> p, View v, int pos, long id) { syncRow.run(); }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> p) { }
+        });
+        android.text.TextWatcher w = new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s2, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s2, int start, int before, int count) { }
+            @Override public void afterTextChanged(android.text.Editable e) {
+                a.target = target.getText().toString().trim();
+                a.text = msg.getText().toString();
+                if (updatePreview != null) updatePreview.run();
+            }
+        };
+        target.addTextChangedListener(w);
+        msg.addTextChangedListener(w);
+        syncRow.run();
+        return box;
+    }
+
     /**
      * Opens the file picker from the activity. Tries the document picker first because it is the one that
      * gives access that survives a reboot, then the plain content picker, then a chooser. If this phone has
@@ -598,10 +676,10 @@ public class MainActivity extends Activity {
     private void pickClip() {
         // the phone can kill this app while the picker is in front of it, so what this pick is for is written
         // down before the picker opens, and read back from disk when the file comes in
-        PickState.save(this, pickingForRule, pickedClipUri, pickedClipName, pickedClipPath,
+        PickState.save(this, pickingForRule, pickingForAction,
                 formDialog != null && formDialog.isShowing());
         PickLog.step(this, "opening the picker for "
-                + (pickingForRule.isEmpty() ? "the form" : "rule " + pickingForRule));
+                + (pickingForRule.isEmpty() ? ("the form, action " + pickingForAction) : "rule " + pickingForRule));
         Intent open = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         open.addCategory(Intent.CATEGORY_OPENABLE);
         open.setType("audio/*");
@@ -630,10 +708,7 @@ public class MainActivity extends Activity {
     }
 
     private void showClipHint(String message) {
-        if (clipHint != null) {
-            clipHint.setText(message);
-            clipHint.setVisibility(View.VISIBLE);
-        }
+        PickLog.step(this, "said to him: " + message);
         Toast.makeText(this, message, Toast.LENGTH_LONG).show();
     }
 
@@ -648,18 +723,12 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Small helper so the save check can ask the same question the player asks. */
-    private Rule ruleWithClip(String uri) {
-        Rule r = new Rule();
-        r.clipUri = uri;
-        return r;
-    }
-
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode != PICK_CLIP) return;
         // read back what this pick was for, in case the phone killed us while the picker was open
         String forRule = pickingForRule.isEmpty() ? PickState.ruleId(this) : pickingForRule;
+        int forAction = pickingForAction >= 0 ? pickingForAction : PickState.actionIndex(this);
         boolean formWasOpen = (formDialog != null && formDialog.isShowing()) || PickState.formWasOpen(this);
         Uri cameBack = data == null ? null : data.getData();
         PickLog.step(this, "picker came back: result " + resultCode + ", file "
@@ -701,25 +770,28 @@ public class MainActivity extends Activity {
         PickLog.step(this, "the copy finished: " + copy + " (" + bytes + " bytes, "
                 + (ClipStore.exists(copy) ? "checked and it is there" : "MISSING right after copying") + ")");
         if (!forRule.isEmpty()) {
+            // the one-tap fix on a rule's card: it lands on the rule straight away, no form, no احفظ
             pickingForRule = "";
+            pickingForAction = -1;
             PickState.clear(this);
             Rule target = store.get(forRule);
-            if (target == null) {
-                PickLog.step(this, "the rule this was for is gone, the copy is not used by anything");
+            if (target == null || target.actions == null || forAction < 0 || forAction >= target.actions.size()) {
+                PickLog.step(this, "the action this was for is gone, the copy is not used by anything");
                 ClipStore.delete(copy);
                 if (formWasOpen) restoreForm();
                 return;
             }
-            ClipStore.delete(target.clipPath);
-            target.clipUri = uri.toString();
-            target.clipName = name;
-            target.clipPath = copy;
+            Action act = target.actions.get(forAction);
+            ClipStore.delete(act.clipPath);
+            act.clipUri = uri.toString();
+            act.clipName = name;
+            act.clipPath = copy;
             target.lastError = "";          // the old failure is not true any more
             target.armed = true;
             target.primed = false;
             store.put(target);
-            PickLog.step(this, "the rule now plays from " + target.clipPath + " (old file it pointed at: "
-                    + target.clipUri + ")");
+            PickLog.step(this, "action " + forAction + " now plays from " + act.clipPath
+                    + " (old file it pointed at: " + act.clipUri + ")");
             refresh();
             tellService();
             Toast.makeText(this, "المقطع اتحفظ جوه التطبيق", Toast.LENGTH_LONG).show();
@@ -727,14 +799,19 @@ public class MainActivity extends Activity {
             return;
         }
         PickState.clear(this);
-        pickedClipUri = uri.toString();
-        pickedClipName = name;
-        pickedClipPath = copy;
-        PickLog.step(this, "the form now holds «" + name + "» at " + copy);
-        if (clipBtnRef != null) {
-            clipBtnRef.setText("المقطع: " + name);
+        pickingForAction = -1;
+        if (forAction >= 0 && forAction < draft.size()) {
+            Action act = draft.get(forAction);
+            ClipStore.delete(act.clipPath);
+            act.clipUri = uri.toString();
+            act.clipName = name;
+            act.clipPath = copy;
+            PickLog.step(this, "action " + forAction + " in the form now holds «" + name + "» at " + copy);
+            renderActions();
+        } else {
+            ClipStore.delete(copy);
+            PickLog.step(this, "no action was waiting for this file");
         }
-        if (clipHint != null) clipHint.setVisibility(View.GONE);
         Toast.makeText(this, "المقطع اتحفظ جوه التطبيق", Toast.LENGTH_SHORT).show();
         if (formWasOpen) restoreForm();
     }
@@ -781,7 +858,10 @@ public class MainActivity extends Activity {
     }
 
     private boolean needsCall() {
-        for (Rule r : store.load()) if (Rule.CALL.equals(r.action) && r.enabled) return true;
+        for (Rule r : store.load()) {
+            if (!r.enabled || r.actions == null) continue;
+            for (Action a : r.actions) if (Rule.CALL.equals(a.type)) return true;
+        }
         return false;
     }
 
@@ -821,18 +901,22 @@ public class MainActivity extends Activity {
         StringBuilder sb = new StringBuilder();
         boolean any = false;
         for (Rule r : store.load()) {
-            if (!(Rule.SOUND.equals(r.action) || Rule.CLIP.equals(r.action))) continue;
-            any = true;
-            sb.append(r.describe()).append('\n');
-            sb.append("الملف اللي القاعدة بتشاور عليه: ").append(r.clipUri.isEmpty() ? "مفيش" : r.clipUri).append('\n');
-            if (r.clipPath.isEmpty()) {
-                sb.append("نسخة جوه التطبيق: مفيش\n");
-            } else {
-                long size = ClipStore.exists(r.clipPath) ? new java.io.File(r.clipPath).length() : -1;
-                sb.append("نسخة جوه التطبيق: ").append(r.clipPath)
-                        .append(size >= 0 ? " (" + size + " بايت)" : " (مش موجودة)").append('\n');
+            if (r.actions == null) continue;
+            for (int i = 0; i < r.actions.size(); i++) {
+                Action a = r.actions.get(i);
+                if (!(Rule.SOUND.equals(a.type) || Rule.CLIP.equals(a.type))) continue;
+                any = true;
+                sb.append(Rule.describeTrigger(r)).append(" → ").append(a.describe("")).append('\n');
+                sb.append("الملف اللي القاعدة بتشاور عليه: ").append(a.clipUri.isEmpty() ? "مفيش" : a.clipUri).append('\n');
+                if (a.clipPath.isEmpty()) {
+                    sb.append("نسخة جوه التطبيق: مفيش\n");
+                } else {
+                    long size = ClipStore.exists(a.clipPath) ? new java.io.File(a.clipPath).length() : -1;
+                    sb.append("نسخة جوه التطبيق: ").append(a.clipPath)
+                            .append(size >= 0 ? " (" + size + " بايت)" : " (مش موجودة)").append('\n');
+                }
+                sb.append("التطبيق يقدر يفتحه دلوقتي؟ ").append(clipOpenable(a) ? "أيوه" : "لأ").append('\n');
             }
-            sb.append("التطبيق يقدر يفتحه دلوقتي؟ ").append(clipOpenable(r) ? "أيوه" : "لأ").append('\n');
             sb.append("آخر خطأ: ").append(r.lastError.isEmpty() ? "مفيش" : r.lastError).append('\n');
             sb.append('\n');
         }
@@ -870,7 +954,7 @@ public class MainActivity extends Activity {
         PickLog.step(this, "he tapped «جرّب الصوت دلوقتي» on rule " + r.id);
         new Thread(new Runnable() {
             @Override public void run() {
-                final String err = Actions.run(MainActivity.this, r);
+                final String err = Actions.testSounds(MainActivity.this, r);
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
                         r.lastError = err == null ? "" : err;
@@ -887,9 +971,10 @@ public class MainActivity extends Activity {
     }
 
     /** Can the app open this rule's clip right now: its own copy, or the file the rule still points at. */
-    private boolean clipOpenable(Rule r) {
-        if (ClipStore.exists(r.clipPath)) return true;
-        return r.clipUri != null && !r.clipUri.isEmpty() && openable(Uri.parse(r.clipUri));
+    private boolean clipOpenable(Action a) {
+        if (a == null) return false;
+        if (ClipStore.exists(a.clipPath)) return true;
+        return a.clipUri != null && !a.clipUri.isEmpty() && openable(Uri.parse(a.clipUri));
     }
 
     /** Whether a file can really be read, asked the same way the player will ask. */

@@ -62,7 +62,7 @@ public class A3RuleCreatePersistTest {
         // what actually landed on disk
         List<Rule> stored = new RuleStore(Helper.app()).load();
         assertEquals("exactly one rule is stored", 1, stored.size());
-        assertEquals("01001234567", stored.get(0).target);
+        assertEquals("01001234567", stored.get(0).actions.get(0).target);
         System.out.println("STORED RULE: " + stored.get(0).describe()
                 + "  simId=" + stored.get(0).subId + " simName=" + stored.get(0).simName);
         if (simChoiceShouldShow) {

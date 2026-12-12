@@ -100,11 +100,12 @@ public class B1ClipRepickTest {
     @Test
     public void fixingTheClipFromTheCardPutsItInsideTheRule() throws Exception {
         Rule r = new Rule();
-        r.action = Rule.SOUND;
         r.trigger = Rule.BATTERY_BELOW;
         r.pct = 100;
-        r.clipUri = "content://media/external/audio/media/999999";
-        r.clipName = "old-ring.mp3";
+        Action act = Action.of(Rule.SOUND);
+        act.clipUri = "content://media/external/audio/media/999999";
+        act.clipName = "old-ring.mp3";
+        r.actions.add(act);
         r.lastError = "«old-ring.mp3» مش موجود في التليفون";     // what the old build left on the rule
         new RuleStore(Helper.app()).put(r);
 
@@ -130,12 +131,13 @@ public class B1ClipRepickTest {
             Rule after = new RuleStore(Helper.app()).get(r.id);
             assertNotNull("the rule is still there", after);
             String onScreen = Helper.shell("dumpsys activity activities | grep -m2 -E 'mResumedActivity|topResumedActivity'");
-            String facts = "uri=" + after.clipUri + " path=" + after.clipPath + " error=" + after.lastError
+            Action afterAct = after.actions.get(0);
+            String facts = "uri=" + afterAct.clipUri + " path=" + afterAct.clipPath + " error=" + after.lastError
                     + " | on screen: " + onScreen.trim()
                     + " | log: " + PickLog.text(Helper.app()).replace("\n", " ; ");
             System.out.println("THE RULE AFTER THE PICK: " + facts);
-            assertTrue("the rule now points at a copy inside the app — " + facts, ClipStore.exists(after.clipPath));
-            assertEquals("the copy is the whole file — " + facts, pickedBytes, new File(after.clipPath).length());
+            assertTrue("the rule now points at a copy inside the app — " + facts, ClipStore.exists(afterAct.clipPath));
+            assertEquals("the copy is the whole file — " + facts, pickedBytes, new File(afterAct.clipPath).length());
             assertEquals("the old failure sentence is cleared — " + facts, "", after.lastError);
             assertNull("the stored copy plays — " + facts, Actions.run(Helper.app(), after));
             Thread.sleep(1500);
@@ -148,14 +150,12 @@ public class B1ClipRepickTest {
 
     @Test
     public void thePickStillKnowsWhichRuleItIsForAfterTheAppIsKilled() {
-        PickState.save(Helper.app(), "rule-42", "content://media/external/audio/media/7", "ring.mp3",
-                "/data/user/0/" + Helper.pkg() + "/files/clips/7-ring.mp3", true);
+        PickState.save(Helper.app(), "rule-42", 1, true);
         assertEquals("the rule the pick is for is written down", "rule-42", PickState.ruleId(Helper.app()));
-        assertEquals("so is the file", "content://media/external/audio/media/7", PickState.uri(Helper.app()));
-        assertEquals("and its name", "ring.mp3", PickState.name(Helper.app()));
+        assertEquals("so is which action of it", 1, PickState.actionIndex(Helper.app()));
         assertTrue("and whether the form was open", PickState.formWasOpen(Helper.app()));
         System.out.println("ON DISK, SURVIVES A KILL: rule=" + PickState.ruleId(Helper.app())
-                + " uri=" + PickState.uri(Helper.app()) + " path=" + PickState.path(Helper.app()));
+                + " action=" + PickState.actionIndex(Helper.app()));
         PickState.clear(Helper.app());
         assertEquals("and it is cleared once the pick is dealt with", "", PickState.ruleId(Helper.app()));
     }

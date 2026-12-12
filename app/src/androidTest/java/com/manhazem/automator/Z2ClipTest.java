@@ -85,9 +85,10 @@ public class Z2ClipTest {
         System.out.println("MEDIA VOLUME BEFORE: " + before + " (max " + max + ")");
 
         Rule r = new Rule();
-        r.action = Rule.CLIP;
-        r.clipUri = android.net.Uri.fromFile(wav).toString();
-        r.clipName = "test-clip.wav";
+        Action act = Action.of(Rule.CLIP);
+        act.clipUri = android.net.Uri.fromFile(wav).toString();
+        act.clipName = "test-clip.wav";
+        r.actions.add(act);
 
         String err = Actions.run(Helper.app(), r);
         System.out.println("PLAYING HIS CLIP RETURNED: " + (err == null ? "no error" : err));
@@ -106,9 +107,10 @@ public class Z2ClipTest {
     @Test
     public void aClipThatIsGoneIsReportedInsteadOfCrashing() {
         Rule r = new Rule();
-        r.action = Rule.CLIP;
-        r.clipUri = "content://com.manhazem.automator.nothing/1";
-        r.clipName = "نغمة.mp3";
+        Action act = Action.of(Rule.CLIP);
+        act.clipUri = "content://com.manhazem.automator.nothing/1";
+        act.clipName = "نغمة.mp3";
+        r.actions.add(act);
         String err = Actions.run(Helper.app(), r);
         System.out.println("MISSING CLIP RETURNED: " + err);
         assertNotNull("a clip that cannot be opened is reported, not swallowed", err);
@@ -117,7 +119,7 @@ public class Z2ClipTest {
         assertFalse("the report does not claim the file left the phone", err.contains("مش موجود في التليفون"));
 
         Rule noClip = new Rule();
-        noClip.action = Rule.CLIP;
+        noClip.actions.add(Action.of(Rule.CLIP));
         String err2 = Actions.run(Helper.app(), noClip);
         System.out.println("NO CLIP CHOSEN RETURNED: " + err2);
         assertNotNull(err2);

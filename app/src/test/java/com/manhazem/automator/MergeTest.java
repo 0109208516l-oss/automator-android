@@ -35,24 +35,26 @@ public class MergeTest {
     public static int run() {
         Rule oldClip = oldRule("clip", "content://media/external/audio/media/42", "نغمة.mp3");
         check("an old clip rule opens as the merged sound action",
-                oldClip != null && Rule.SOUND.equals(oldClip.action), oldClip == null ? "null" : oldClip.action);
+                oldClip != null && Rule.SOUND.equals(oldClip.actions.get(0).type),
+                oldClip == null ? "null" : oldClip.actions.get(0).type);
         check("its file is still selected",
-                oldClip != null && "content://media/external/audio/media/42".equals(oldClip.clipUri),
-                oldClip == null ? "null" : oldClip.clipUri);
+                oldClip != null && "content://media/external/audio/media/42".equals(oldClip.actions.get(0).clipUri),
+                oldClip == null ? "null" : oldClip.actions.get(0).clipUri);
         check("and the card still says which file it plays",
                 oldClip != null && Rule.describeAction(oldClip).contains("نغمة.mp3"),
                 oldClip == null ? "null" : Rule.describeAction(oldClip));
 
         Rule oldSound = oldRule("sound", "", "");
         check("an old loud-sound rule is still the built-in sound",
-                oldSound != null && Rule.SOUND.equals(oldSound.action)
+                oldSound != null && Rule.SOUND.equals(oldSound.actions.get(0).type)
                         && "يعمل صوت عالي".equals(Rule.describeAction(oldSound)),
                 oldSound == null ? "null" : Rule.describeAction(oldSound));
 
         Rule merged = new Rule();
-        merged.action = Rule.SOUND;
-        merged.clipUri = "content://media/external/audio/media/7";
-        merged.clipName = "طارق.mp3";
+        Action mergedAct = Action.of(Rule.SOUND);
+        mergedAct.clipUri = "content://media/external/audio/media/7";
+        mergedAct.clipName = "طارق.mp3";
+        merged.actions.add(mergedAct);
         check("a new rule with a file describes the file",
                 Rule.describeAction(merged).contains("طارق.mp3"), Rule.describeAction(merged));
 

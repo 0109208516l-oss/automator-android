@@ -79,10 +79,11 @@ public class ClipStoreTest {
         assertEquals("the copy is the whole file", source.length(), new File(copy).length());
 
         Rule r = new Rule();
-        r.action = Rule.SOUND;
-        r.clipUri = Uri.fromFile(source).toString();
-        r.clipName = "picked-clip.wav";
-        r.clipPath = copy;
+        Action act = Action.of(Rule.SOUND);
+        act.clipUri = Uri.fromFile(source).toString();
+        act.clipName = "picked-clip.wav";
+        act.clipPath = copy;
+        r.actions.add(act);
 
         // the original disappears: the copy is what the rule plays from now on
         assertTrue("the original is deleted", source.delete());
@@ -104,12 +105,14 @@ public class ClipStoreTest {
     @Test
     public void aRuleThatOnlyHasTheCopyIsStillAPlayableRule() {
         Rule r = new Rule();
-        r.action = Rule.SOUND;
-        r.clipPath = "/data/user/0/" + Helper.app().getPackageName() + "/files/clips/some.mp3";
+        Action stored = Action.of(Rule.SOUND);
+        stored.clipPath = "/data/user/0/" + Helper.app().getPackageName() + "/files/clips/some.mp3";
+        r.actions.add(stored);
         assertTrue("a rule with a stored copy counts as having a clip", Clip.hasClip(r));
         Rule old = new Rule();
-        old.action = Rule.SOUND;
-        old.clipUri = "content://media/external/audio/media/7";
+        Action uriOnly = Action.of(Rule.SOUND);
+        uriOnly.clipUri = "content://media/external/audio/media/7";
+        old.actions.add(uriOnly);
         assertTrue("an old rule with only a uri still counts", Clip.hasClip(old));
         assertFalse("a rule with neither does not", Clip.hasClip(new Rule()));
     }

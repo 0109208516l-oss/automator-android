@@ -50,8 +50,10 @@ public class WatchService extends Service {
     private int battery = -1;
     private boolean charging = false;
     private boolean chargingKnown = false;
+    private boolean full = false;          // the phone says charging is finished
     private int lastLevel = -99;          // -99 = nothing seen yet
     private Boolean lastPlugged = null;
+    private Boolean lastFull = null;
     private String lastCallId = "";
     private ContentObserver callObserver;
     private boolean watchingCalls = false;
@@ -60,7 +62,9 @@ public class WatchService extends Service {
         @Override public void onReceive(Context context, Intent intent) {
             int pct = RuleEngine.percent(intent.getIntExtra("level", -1), intent.getIntExtra("scale", 100));
             if (pct < 0) return;
-            applyBattery(pct, intent.getIntExtra("plugged", 0) != 0, true);
+            boolean plugged = intent.getIntExtra("plugged", 0) != 0;
+            int status = intent.getIntExtra("status", 1);
+            applyBattery(pct, plugged, RuleEngine.chargingComplete(status, plugged, pct), true);
         }
     };
 
@@ -68,15 +72,19 @@ public class WatchService extends Service {
      * @param fromBroadcast true when the platform told us something changed; false for the five-minute
      *                      safety read, which must not fire a rule the broadcast already handled.
      */
-    private void applyBattery(int pct, boolean plugged, boolean fromBroadcast) {
+    private void applyBattery(int pct, boolean plugged, boolean complete, boolean fromBroadcast) {
         battery = pct;
         charging = plugged;
+        full = complete;
         chargingKnown = true;
-        android.util.Log.i(BATT_TAG, "saw level " + pct + "% plugged=" + plugged + " fromBroadcast=" + fromBroadcast);
+        android.util.Log.i(BATT_TAG, "saw level " + pct + "% plugged=" + plugged + " chargingComplete=" + complete
+                + " fromBroadcast=" + fromBroadcast);
         boolean first = lastLevel == -99 && lastPlugged == null;
-        boolean changed = pct != lastLevel || lastPlugged == null || plugged != lastPlugged;
+        boolean changed = pct != lastLevel || lastPlugged == null || plugged != lastPlugged
+                || lastFull == null || complete != lastFull;
         lastLevel = pct;
         lastPlugged = plugged;
+        lastFull = complete;
         if (first) {                              // the sticky broadcast tells us where we start
             primeRules();
             return;
@@ -97,7 +105,8 @@ public class WatchService extends Service {
             if (i == null) return;
             int pct = RuleEngine.percent(i.getIntExtra("level", -1), i.getIntExtra("scale", 100));
             if (pct < 0) return;
-            applyBattery(pct, i.getIntExtra("plugged", 0) != 0, false);
+            boolean plugged = i.getIntExtra("plugged", 0) != 0;
+            applyBattery(pct, plugged, RuleEngine.chargingComplete(i.getIntExtra("status", 1), plugged, pct), false);
         } catch (Throwable ignored) {
         }
     }
@@ -356,7 +365,7 @@ public class WatchService extends Service {
                 cal.get(Calendar.DAY_OF_MONTH));
         int minute = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE);
         RuleEngine.Snapshot s = new RuleEngine.Snapshot().at(System.currentTimeMillis(), today, minute);
-        if (battery >= 0) s.battery(battery, charging);
+        if (battery >= 0) s.battery(battery, charging, full);
         s.activeSubs = Sims.ids(this);
         return s;
     }

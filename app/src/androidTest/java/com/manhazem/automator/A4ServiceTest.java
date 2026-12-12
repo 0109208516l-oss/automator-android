@@ -30,7 +30,7 @@ public class A4ServiceTest {
         Rule r = new Rule();
         r.trigger = Rule.BATTERY_BELOW;
         r.pct = 5;                      // will not fire during the test
-        r.action = Rule.VIBRATE;
+        r.actions.add(Action.of(Rule.VIBRATE));
         new RuleStore(Helper.app()).put(r);
     }
 

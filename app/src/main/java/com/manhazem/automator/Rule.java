@@ -27,16 +27,12 @@ public class Rule {
     public String number = "";        // the caller the missed-call rule watches for (empty = any)
     public int minuteOfDay = 7 * 60;  // time trigger, minutes from midnight
     public boolean daily = true;      // time trigger: every day or once
-    public String action = CALL;
-    public String target = "";        // number to call or text
-    public String text = "";          // sms body
+    /** Everything the rule does when it fires, in the order he added them. One, two or three. */
+    public java.util.List<Action> actions = new java.util.ArrayList<>();
     public String title = "";         // what the user called this rule (optional)
     public int subId = -1;            // SIM to use for call/sms: -1 = the phone's own default
     public String simName = "";       // what we showed him for that SIM, e.g. «الشريحة ٢»
     public String simCarrier = "";    // carrier name, only for the small line under it
-    public String clipUri = "";       // where the file came from when he picked it
-    public String clipPath = "";      // the app's own copy of it, which is what actually plays
-    public String clipName = "";      // its name, so the card and the error can say which file
 
     // live state, saved with the rule so a reboot does not repeat an old firing
     public boolean armed = true;
@@ -59,16 +55,13 @@ public class Rule {
         o.put("number", number);
         o.put("minuteOfDay", minuteOfDay);
         o.put("daily", daily);
-        o.put("action", action);
-        o.put("target", target);
-        o.put("text", text);
+        org.json.JSONArray list = new org.json.JSONArray();
+        for (Action a : actions) list.put(a.toJson());
+        o.put("actions", list);
         o.put("title", title);
         o.put("subId", subId);
         o.put("simName", simName);
         o.put("simCarrier", simCarrier);
-        o.put("clipUri", clipUri);
-        o.put("clipPath", clipPath);
-        o.put("clipName", clipName);
         o.put("armed", armed);
         o.put("primed", primed);
         o.put("lastBattery", lastBattery);
@@ -91,18 +84,35 @@ public class Rule {
         r.number = o.optString("number", "");
         r.minuteOfDay = o.optInt("minuteOfDay", 7 * 60);
         r.daily = o.optBoolean("daily", true);
-        r.action = o.optString("action", CALL);
-        if (CLIP.equals(r.action)) r.action = SOUND;      // the old clip action is «يعمل صوت» with a file now
-        if (BATTERY_ABOVE.equals(r.trigger)) r.trigger = BATTERY_BELOW;   // one battery condition now
-        r.target = o.optString("target", "");
-        r.text = o.optString("text", "");
+        r.actions = new java.util.ArrayList<>();
+        if (o.has("actions")) {
+            org.json.JSONArray list = o.optJSONArray("actions");
+            if (list != null) for (int i = 0; i < list.length(); i++) {
+                org.json.JSONObject a = list.optJSONObject(i);
+                if (a != null) r.actions.add(Action.fromJson(a));
+            }
+        } else {
+            // a rule made before a rule could hold more than one thing: it keeps its single action
+            Action one = new Action();
+            one.type = o.optString("action", CALL);
+            if (CLIP.equals(one.type)) one.type = SOUND;   // the old clip action is «يعمل صوت» with a file now
+            one.target = o.optString("target", "");
+            one.text = o.optString("text", "");
+            one.clipUri = o.optString("clipUri", "");
+            one.clipPath = o.optString("clipPath", "");
+            one.clipName = o.optString("clipName", "");
+            r.actions.add(one);
+        }
+        if (BATTERY_ABOVE.equals(r.trigger)) {
+            // one battery condition now, and it fires at the number itself. The old wording was «ترجع فوق 99»,
+            // which meant the phone reaches 100: keeping 99 would make it fire a whole step early.
+            r.trigger = BATTERY_BELOW;
+            if (r.pct < 100) r.pct = r.pct + 1;
+        }
         r.title = o.optString("title", "");
         r.subId = o.optInt("subId", -1);
         r.simName = o.optString("simName", "");
         r.simCarrier = o.optString("simCarrier", "");
-        r.clipUri = o.optString("clipUri", "");
-        r.clipPath = o.optString("clipPath", "");
-        r.clipName = o.optString("clipName", "");
         r.armed = o.optBoolean("armed", true);
         r.primed = o.optBoolean("primed", false);
         r.lastBattery = o.optInt("lastBattery", -1);
@@ -124,7 +134,9 @@ public class Rule {
         switch (r.trigger) {
             // the card and the form read as one sentence: «لما … → …»
             case BATTERY_BELOW:
-            case BATTERY_ABOVE: return "لما البطارية توصل " + r.pct + "%";
+            case BATTERY_ABOVE:
+                // at the top of the range it is not just the number: the phone has to say charging finished
+                return "لما البطارية توصل " + r.pct + "%" + (r.pct >= 100 ? " ويخلص الشحن" : "");
             case CHARGER_ON: return "لما الشاحن يتوصل";
             case CHARGER_OFF: return "لما الشاحن يتفصل";
             case MISSED_CALL: return r.number.isEmpty() ? "لما تيجي مكالمة فايتة من أي رقم" : "لما تيجي مكالمة فايتة من " + r.number;
@@ -139,18 +151,27 @@ public class Rule {
         return " (" + r.simName + ")";
     }
 
+    /** Every action in the rule, in order, as the sentence he reads. */
     public static String describeAction(Rule r) {
-        switch (r.action) {
-            case CALL: return "يتصل بـ " + r.target + simSuffix(r);
-            case SMS: return "يبعت رسالة لـ " + r.target + simSuffix(r);
-            case SOUND:
-                if ((r.clipUri != null && !r.clipUri.isEmpty()) || (r.clipPath != null && !r.clipPath.isEmpty())) {
-                    return "يشغّل مقطع" + (r.clipName == null || r.clipName.isEmpty() ? "" : " («" + r.clipName + "»)");
-                }
-                return "يعمل صوت عالي";
-            case VIBRATE: return "يهتز";
-            case CLIP: return "يشغّل مقطع" + (r.clipName == null || r.clipName.isEmpty() ? "" : " («" + r.clipName + "»)");
-            default: return r.action;
+        if (r == null || r.actions == null || r.actions.isEmpty()) return "مفيش فعل";
+        StringBuilder b = new StringBuilder();
+        for (Action a : r.actions) {
+            if (b.length() > 0) b.append(" + ");
+            b.append(a.describe(simSuffix(r)));
         }
+        return b.toString();
+    }
+
+    /** The actions one under the other, which is how the card shows them. */
+    public static java.util.List<String> describeActionLines(Rule r) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (r == null || r.actions == null) return out;
+        for (Action a : r.actions) out.add(a.describe(simSuffix(r)));
+        return out;
+    }
+
+    /** The first action that needs a number, for the form's checks. */
+    public Action firstAction() {
+        return actions == null || actions.isEmpty() ? null : actions.get(0);
     }
 }
