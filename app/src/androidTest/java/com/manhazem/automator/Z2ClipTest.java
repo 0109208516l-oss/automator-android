@@ -118,11 +118,11 @@ public class Z2ClipTest {
         assertTrue("the report names the file", err.contains("نغمة.mp3"));
         assertFalse("the report does not claim the file left the phone", err.contains("مش موجود في التليفون"));
 
+        // «يعمل صوت» with no file chosen is the app's own loud sound, which is the merged action
         Rule noClip = new Rule();
-        noClip.actions.add(Action.of(Rule.CLIP));
+        noClip.actions.add(Action.of(Rule.SOUND));
         String err2 = Actions.run(Helper.app(), noClip);
-        System.out.println("NO CLIP CHOSEN RETURNED: " + err2);
-        assertNotNull(err2);
-        assertTrue(err2.contains("مفيش مقطع"));
+        System.out.println("SOUND ACTION WITH NO FILE CHOSEN RETURNED: " + (err2 == null ? "no error (it played the app's sound)" : err2));
+        assertNull("a sound action with no file plays the app's own sound", err2);
     }
 }
