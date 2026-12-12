@@ -81,16 +81,26 @@ grep -q "the game title is on the screen: True" artifacts/ui-facts.txt || FAIL=1
 grep -q "the score board is on the screen: True" artifacts/ui-facts.txt || FAIL=1
 grep -q "the direction buttons are on the screen: True" artifacts/ui-facts.txt || FAIL=1
 
-echo "== does it respond to a tap: restart the game, then play =="
+echo "== does it respond to a tap: restart the game, then watch it closely =="
 if has_text launched "انتهت اللعبة"; then
   tap_label "إعادة اللعب" || FAIL=1
-  sleep 1
-  dump_ui after-restart
-  if has_text after-restart "انتهت اللعبة"; then
-    echo "THE RESTART TAP DID NOTHING: the game-over overlay is still there"
-    FAIL=1
+  # a quarter of a second at a time, because the game may die again faster than a whole second
+  SEEN_RUNNING=0
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    dump_ui "t$i"
+    if has_text "t$i" "انتهت اللعبة"; then
+      echo "  +$((i * 250))ms: game-over overlay is showing ($(grep -o 'النتيجة: [0-9]*' artifacts/ui-t$i.xml | head -1))"
+    else
+      echo "  +$((i * 250))ms: playing, no overlay"
+      SEEN_RUNNING=1
+      adb exec-out screencap -p > artifacts/04-playing-after-restart.png
+    fi
+  done
+  if [ "$SEEN_RUNNING" = "1" ]; then
+    echo "THE RESTART TAP WORKED: the game left the game-over screen and ran"
   else
-    echo "THE RESTART TAP WORKED: the overlay is gone and the game is running again"
+    echo "THE RESTART TAP DID NOTHING: the game-over overlay never left the screen"
+    FAIL=1
   fi
 else
   echo "no overlay at launch, the game was already running"
@@ -114,10 +124,10 @@ while [ $SECS -lt 15 ]; do
     break
   fi
 done
-adb exec-out screencap -p > artifacts/04-later.png
+adb exec-out screencap -p > artifacts/05-later.png
 
 echo "== how much the picture moved =="
-for pair in "01-launched.png 02-playing.png" "02-playing.png 03-after-a-direction.png"; do
+for pair in "01-launched.png 02-playing.png" "02-playing.png 03-after-a-direction.png" "01-launched.png 05-later.png"; do
   set -- $pair
   A=$(md5sum "artifacts/$1" | cut -d' ' -f1); B=$(md5sum "artifacts/$2" | cut -d' ' -f1)
   if [ "$A" = "$B" ]; then echo "$1 vs $2: identical"; else echo "$1 vs $2: different (the screen changed)"; fi
