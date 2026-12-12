@@ -11,6 +11,23 @@ FAIL=0
 dump_ui() {          # dump_ui <name>  -> artifacts/ui-<name>.xml
   adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
   adb shell cat /sdcard/ui.xml > "artifacts/ui-$1.xml" || true
+  echo "  (dump $1: $(wc -c < "artifacts/ui-$1.xml") bytes)"
+}
+
+# The WebView takes a moment to appear to the accessibility dump, and a dump can come back empty.
+# Ask again instead of calling the app broken because the dump was early.
+wait_for_text() {    # wait_for_text <text> <seconds>  -> 0 when found
+  local want="$1" limit="${2:-20}" waited=0
+  while [ "$waited" -lt "$limit" ]; do
+    dump_ui wait > /dev/null
+    if grep -q "$want" artifacts/ui-wait.xml 2>/dev/null; then
+      cp artifacts/ui-wait.xml artifacts/ui-launched.xml
+      return 0
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+  return 1
 }
 
 tap_label() {        # tap_label <text> -> taps the middle of the node whose text contains it
@@ -65,7 +82,10 @@ echo "PID AFTER LAUNCH: ${PID:-none}"
 adb exec-out screencap -p > artifacts/01-launched.png
 
 echo "== what is on the screen =="
-dump_ui launched
+if ! wait_for_text "الثعبان" 20; then
+  echo "THE GAME PAGE NEVER APPEARED IN THE ACCESSIBILITY DUMP IN 20 SECONDS"
+  dump_ui launched
+fi
 grep -o 'text="[^"]*"' artifacts/ui-launched.xml | sort -u | head -20
 python3 - <<'PY' | tee artifacts/ui-facts.txt
 import re, io
