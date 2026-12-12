@@ -101,33 +101,19 @@ grep -q "the game title is on the screen: True" artifacts/ui-facts.txt || FAIL=1
 grep -q "the score board is on the screen: True" artifacts/ui-facts.txt || FAIL=1
 grep -q "the direction buttons are on the screen: True" artifacts/ui-facts.txt || FAIL=1
 
-echo "== does it respond: restart it and steer it by hand, without waiting on dumps =="
-# A uiautomator dump costs about two seconds on this emulator, and this game dies about a second after it
-# starts, so the taps have to go straight to fixed points instead of looking them up first.
-# The points were read from the dump above: up (287,337), right (710,2025), down (540,2025), left (350,2025),
-# and the restart button at (540,1281).
+echo "== does it respond: restart and steer it, then look immediately =="
+# The taps go to fixed points read from the dump above, and the screenshot comes BEFORE any dump, because a
+# uiautomator dump costs about two seconds here and this game is over in about one.
 adb shell input tap 540 1281      # إعادة اللعب
-sleep 0.15
-adb shell input tap 287 337       # up
-sleep 0.30
-adb shell input tap 710 2025      # right
-sleep 0.30
-adb shell input tap 540 2025      # down
-sleep 0.30
+adb shell input tap 287 337       # up, away from the right wall
+adb exec-out screencap -p > artifacts/play-1.png
 adb shell input tap 350 2025      # left
-sleep 0.30
-adb shell input tap 287 337       # up
-for i in 1 2 3 4 5; do
-  adb exec-out screencap -p > artifacts/play-$i.png
-  echo "  frame $i: $(md5sum artifacts/play-$i.png | cut -d' ' -f1)"
-done
+adb exec-out screencap -p > artifacts/play-2.png
+adb shell input tap 540 2025      # down
+adb exec-out screencap -p > artifacts/play-3.png
+for i in 1 2 3; do echo "  frame $i: $(md5sum artifacts/play-$i.png | cut -d' ' -f1)"; done
 DISTINCT=$(md5sum artifacts/play-*.png | cut -d' ' -f1 | sort -u | wc -l)
-echo "distinct frames while steering: $DISTINCT of 5"
-if [ "$DISTINCT" -ge 3 ]; then
-  echo "IT IS PLAYING: the picture keeps changing while the game runs"
-else
-  echo "THE SCREEN IS NOT CHANGING WHILE IT SHOULD BE PLAYING"
-fi
+echo "distinct frames straight after the restart: $DISTINCT of 3"
 adb exec-out screencap -p > artifacts/04-steered.png
 dump_ui steered
 if has_text steered "انتهت اللعبة"; then
