@@ -619,11 +619,13 @@ public class MainActivity extends Activity {
         final LinearLayout targetRow = column();
         targetRow.addView(label("رقم يتصل بيه أو يبعتله"));
         final EditText target = field(targetRow, "", a.target, InputType.TYPE_CLASS_PHONE);
+        target.setTag("action-target-" + index);
         box.addView(targetRow);
 
         final LinearLayout msgRow = column();
         msgRow.addView(label("نص الرسالة"));
         final EditText msg = field(msgRow, "", a.text, InputType.TYPE_CLASS_TEXT);
+        msg.setTag("action-text-" + index);
         box.addView(msgRow);
 
         final LinearLayout clipRow = column();

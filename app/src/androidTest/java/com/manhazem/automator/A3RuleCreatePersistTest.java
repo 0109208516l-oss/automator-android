@@ -32,6 +32,38 @@ public class A3RuleCreatePersistTest {
     }
 
     @Test
+    public void aRuleCanHoldThreeActionsHeAddsHimself() {
+        try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
+            onView(withText("إضافة قاعدة")).perform(click());
+            // nothing is pre-filled: every action on this rule is one he added
+            onView(withText("إضافة فعل")).perform(scrollTo(), click());
+            onView(withText("إضافة فعل")).perform(scrollTo(), click());
+            onView(withText("إضافة فعل")).perform(scrollTo(), click());
+            onView(withText("فعل ١")).perform(scrollTo()).check(matches(isDisplayed()));
+            onView(withText("فعل ٢")).perform(scrollTo()).check(matches(isDisplayed()));
+            onView(withText("فعل ٣")).perform(scrollTo()).check(matches(isDisplayed()));
+
+            onView(withTagValue(org.hamcrest.Matchers.<Object>equalTo("action-target-0")))
+                    .perform(scrollTo(), click(), typeText("01001234567"));
+            onView(withTagValue(org.hamcrest.Matchers.<Object>equalTo("action-target-1")))
+                    .perform(scrollTo(), click(), typeText("01111111111"));
+            onView(withTagValue(org.hamcrest.Matchers.<Object>equalTo("action-target-2")))
+                    .perform(scrollTo(), click(), typeText("01222222222"));
+            closeSoftKeyboard();
+            onView(withText("احفظ")).perform(click());
+        }
+
+        List<Rule> stored = new RuleStore(Helper.app()).load();
+        assertEquals("exactly one rule is stored", 1, stored.size());
+        Rule saved = stored.get(0);
+        assertEquals("it holds the three actions he added", 3, saved.actions.size());
+        assertEquals("the first one kept its number", "01001234567", saved.actions.get(0).target);
+        assertEquals("the second one kept its number", "01111111111", saved.actions.get(1).target);
+        assertEquals("the third one kept its number", "01222222222", saved.actions.get(2).target);
+        System.out.println("THE RULE HE BUILT: " + saved.describe());
+    }
+
+    @Test
     public void aBatteryRuleMadeInTheFormSurvives() {
         int sims = Helper.simCount();
         boolean simChoiceShouldShow = RuleEngine.showSimChoice(sims);
@@ -51,7 +83,9 @@ public class A3RuleCreatePersistTest {
                         + " SIM, so the app hides the control by design");
             }
 
-            onView(withTagValue(org.hamcrest.Matchers.<Object>equalTo("rule-target")))
+            // nothing is pre-filled: he adds the first action himself
+            onView(withText("إضافة فعل")).perform(scrollTo(), click());
+            onView(withTagValue(org.hamcrest.Matchers.<Object>equalTo("action-target-0")))
                     .perform(scrollTo(), click(), typeText("01001234567"));
             closeSoftKeyboard();
             onView(withText("احفظ")).perform(click());
